@@ -1,0 +1,20 @@
+{
+  "name": "stock-pulse-th",
+  "version": "2.0.0",
+  "description": "Full-Stack real-time stock news, TradingView charts, automated technical & news sentiment buy-analysis, SQLite portfolio & price alerts, and REST/SSE API",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/api.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "lightweight-charts": "4.2.3"
+  }
+}
