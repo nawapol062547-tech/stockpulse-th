@@ -15,6 +15,8 @@ const {
 const { fetchMarketNews, fetchSymbolNews } = require('../services/newsService');
 const {
   computeIndicatorSeries,
+  computeTrendlines,
+  serializeTrendlines,
   generateChartBuySellSignals,
   analyzeStock,
   getDailyRecommendations,
@@ -180,12 +182,14 @@ router.get('/chart/:symbol', async (req, res) => {
       fetchSymbolNews(req.params.symbol, 14).catch(() => []),
     ]);
     const indicators = computeIndicatorSeries(chart.candles);
-    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency);
+    const trendlines = computeTrendlines(chart.candles);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines);
     res.json({
       ok: true,
       data: {
         ...chart,
         indicators,
+        trendlines: serializeTrendlines(trendlines),
         signals,
       },
     });
@@ -201,13 +205,16 @@ router.get('/signals/:symbol', async (req, res) => {
       fetchChartData(req.params.symbol, range),
       fetchSymbolNews(req.params.symbol, 14).catch(() => []),
     ]);
-    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency);
+    const trendlines = computeTrendlines(chart.candles);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines);
     res.json({
       ok: true,
       symbol: chart.symbol,
       range,
       count: signals.length,
-      newsSignalsCount: signals.filter((s) => s.source !== 'TECH').length,
+      newsSignalsCount: signals.filter((s) => s.source.includes('NEWS')).length,
+      candleSignalsCount: signals.filter((s) => s.source.includes('CANDLE')).length,
+      trendlines: serializeTrendlines(trendlines),
       data: signals,
     });
   } catch (err) {

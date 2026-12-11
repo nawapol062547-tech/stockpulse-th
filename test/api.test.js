@@ -174,3 +174,34 @@ test('generateChartBuySellSignals maps real bullish & bearish news to BUY/SELL m
   assert.ok(signals.some((s) => s.type === 'BUY' && s.source.includes('NEWS')));
   assert.ok(signals.some((s) => s.type === 'SELL' && s.source.includes('NEWS')));
 });
+
+test('computeTrendlines and detectCandlestickPattern identify support/resistance rays and Engulfing patterns', () => {
+  const { computeTrendlines, detectCandlestickPattern } = require('../src/services/analysisService');
+  const baseTs = 1730000000;
+  const candles = Array.from({ length: 45 }, (_, i) => {
+    const wave = Math.sin(i / 3) * 3;
+    const base = 100 + i * 0.4 + wave;
+    return {
+      time: baseTs + i * 86400,
+      open: base - 0.5,
+      high: base + 1.8,
+      low: base - 1.8,
+      close: base + 0.5,
+      volume: 1000000,
+    };
+  });
+
+  const tl = computeTrendlines(candles);
+  assert.ok(tl.support && tl.support.points.length === 2);
+  assert.ok(tl.resistance && tl.resistance.points.length === 2);
+
+  // Inject a clean Bullish Engulfing candle at the end
+  const testCandles = [
+    { time: 1, open: 105, high: 106, low: 102, close: 103, volume: 100 },
+    { time: 2, open: 103, high: 104, low: 99, close: 100, volume: 100 },
+    { time: 3, open: 99.8, high: 105, low: 99.5, close: 104.5, volume: 200 },
+  ];
+  const pat = detectCandlestickPattern(testCandles, 2);
+  assert.equal(pat?.nameEn, 'Bullish Engulfing');
+  assert.equal(pat?.type, 'BUY');
+});

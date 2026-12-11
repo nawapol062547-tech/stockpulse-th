@@ -290,7 +290,7 @@ async function loadChart(symbol, range) {
     const chartData = res.data;
     updateHeroQuote(chartData);
     chartCtrl.render(chartData, state.activeAnalysis?.tradePlan || null);
-    renderChartSignals(chartData.signals || [], chartData.currency);
+    renderChartSignals(chartData.signals || [], chartData.currency, chartData.trendlines);
   } catch (err) {
     loader.textContent = `โหลดกราฟไม่สำเร็จ: ${err.message}`;
     return;
@@ -299,41 +299,65 @@ async function loadChart(symbol, range) {
   loader.classList.add('hidden');
 }
 
-function renderChartSignals(signals = [], currency = 'USD') {
+function renderChartSignals(signals = [], currency = 'USD', trendlines = null) {
   const listEl = document.getElementById('chart-signals-list');
   const countEl = document.getElementById('signals-count');
   if (!listEl) return;
 
-  // Show newest signals first, prioritizing real news signals
+  // Show newest signals first, prioritizing combined News / Candlestick signals
   const sorted = [...signals].sort((a, b) => {
-    const aNews = a.source !== 'TECH' ? 1 : 0;
-    const bNews = b.source !== 'TECH' ? 1 : 0;
-    if (bNews !== aNews) return bNews - aNews;
+    const rank = (src) =>
+      src === 'NEWS+CANDLE' ? 4 : src.includes('NEWS') ? 3 : src.includes('CANDLE') ? 2 : 1;
+    if (rank(b.source) !== rank(a.source)) return rank(b.source) - rank(a.source);
     return b.time - a.time;
   });
 
   if (countEl) countEl.textContent = sorted.length ? `(${sorted.length})` : '';
 
+  const tlBannerHtml = trendlines && (trendlines.support || trendlines.resistance)
+    ? `
+      <div class="sig-row" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div class="sig-left">
+          <span class="sig-src" style="color:var(--text);">เทรนไลน์</span>
+          <span style="font-size:12.5px;font-weight:500;">${escapeHtml(trendlines.statusLabelTh || '')}</span>
+        </div>
+        <div class="num muted-xs">
+          ${trendlines.support ? `แนวรับ <span class="positive">${formatPrice(trendlines.support.currentValue, currency)}</span>` : ''}
+          ${trendlines.support && trendlines.resistance ? ' · ' : ''}
+          ${trendlines.resistance ? `แนวต้าน <span class="negative">${formatPrice(trendlines.resistance.currentValue, currency)}</span>` : ''}
+        </div>
+      </div>
+    `
+    : '';
+
   if (!sorted.length) {
-    listEl.innerHTML = '<div class="empty-msg">ยังไม่พบสัญญาณ Buy / Sell เด่นในช่วงเวลานี้ ลองสลับ Timeframe (เช่น 3M หรือ 6M)</div>';
+    listEl.innerHTML = `${tlBannerHtml}<div class="empty-msg">ยังไม่พบสัญญาณ Buy / Sell เด่นในช่วงเวลานี้ ลองสลับ Timeframe (เช่น 3M หรือ 6M)</div>`;
     return;
   }
 
-  listEl.innerHTML = sorted
+  const srcLabelMap = {
+    'NEWS+CANDLE': 'ข่าวจริง + แท่งเทียน',
+    'NEWS+TECH': 'ข่าวจริง + เทคนิค',
+    NEWS: 'ข่าวจริง',
+    'CANDLE+TREND': 'แท่งเทียน + เทรนไลน์',
+    CANDLE: 'แท่งเทียน',
+    TREND: 'เทรนไลน์',
+    TECH: 'เทคนิค',
+  };
+
+  const rowsHtml = sorted
     .slice(0, 8)
     .map((sig) => {
       const dateStr = new Date(sig.time * 1000).toLocaleDateString('th-TH', {
         day: '2-digit',
         month: 'short',
       });
-      const srcLabel =
-        sig.source === 'NEWS+TECH'
-          ? 'ข่าวจริง + เทคนิค'
-          : sig.source === 'NEWS'
-            ? 'ข่าวจริง'
-            : 'เทคนิค';
+      const srcLabel = srcLabelMap[sig.source] || 'เทคนิค';
       const headlineHtml = sig.headline
         ? `<a class="sig-headline" href="${escapeHtml(sig.newsUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(sig.headline)}</a>`
+        : '';
+      const patternTag = sig.pattern
+        ? `<span class="sig-src" style="color:var(--sky);">${escapeHtml(sig.pattern)}</span>`
         : '';
 
       return `
@@ -342,7 +366,8 @@ function renderChartSignals(signals = [], currency = 'USD') {
             <div class="sig-left">
               <span class="sig-badge sig-badge-${sig.type}">${sig.type === 'BUY' ? '▲ BUY' : '▼ SELL'}</span>
               <span class="sig-src">${srcLabel}</span>
-              <span class="muted-xs">${escapeHtml(sig.newsSource || '')}</span>
+              ${patternTag}
+              ${sig.headline ? `<span class="muted-xs">${escapeHtml(sig.newsSource || '')}</span>` : ''}
             </div>
             <div class="num muted-xs">${dateStr} · <strong style="color:var(--text)">${formatPrice(sig.price, currency)}</strong></div>
           </div>
@@ -352,6 +377,8 @@ function renderChartSignals(signals = [], currency = 'USD') {
       `;
     })
     .join('');
+
+  listEl.innerHTML = tlBannerHtml + rowsHtml;
 }
 
 function updateHeroQuote(q, isLiveTick = false) {
@@ -960,6 +987,7 @@ function initEvents() {
     document.getElementById('indicators-popover').classList.toggle('hidden');
   });
 
+  document.getElementById('toggle-trendlines').addEventListener('change', (e) => chartCtrl.setShowTrendlines(e.target.checked));
   document.getElementById('toggle-signals').addEventListener('change', (e) => chartCtrl.setShowSignals(e.target.checked));
   document.getElementById('toggle-ema').addEventListener('change', (e) => chartCtrl.setShowEma(e.target.checked));
   document.getElementById('toggle-bb').addEventListener('change', (e) => chartCtrl.setShowBollinger(e.target.checked));

@@ -579,13 +579,334 @@ async function getDailyRecommendations({ market = 'ALL', limit = 12 } = {}) {
 }
 
 /**
- * Generates actionable BUY / SELL points on the chart by combining:
- * 1) Real timestamped news headlines & sentiment mapped directly to chart candles
- * 2) Technical swing confirmations (EMA20 reclaim/breakdown & RSI oversold/overbought)
+ * Computes automatic pivot-based Support & Resistance Trendlines projected to the latest candle.
  */
-function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'USD') {
+function computeTrendlines(candles = []) {
+  if (candles.length < 12) {
+    return { support: null, resistance: null, status: 'NONE', statusLabelTh: 'ข้อมูลไม่พอสร้างเทรนไลน์' };
+  }
+
+  const startOffset = Math.max(0, candles.length - 85);
+  const win = candles.slice(startOffset);
+  const n = win.length;
+  const k = n >= 30 ? 3 : 2;
+
+  const swingLows = [];
+  const swingHighs = [];
+
+  for (let i = k; i < n - k; i += 1) {
+    let isLow = true;
+    let isHigh = true;
+    for (let j = i - k; j <= i + k; j += 1) {
+      if (j === i) continue;
+      if (win[j].low < win[i].low) isLow = false;
+      if (win[j].high > win[i].high) isHigh = false;
+    }
+    if (isLow) swingLows.push({ idx: i, time: win[i].time, price: win[i].low });
+    if (isHigh) swingHighs.push({ idx: i, time: win[i].time, price: win[i].high });
+  }
+
+  // Fallback pivots using split halves if market moved smoothly
+  if (swingLows.length < 2) {
+    const mid = Math.floor(n / 2);
+    let i1 = 0;
+    let i2 = mid;
+    for (let i = 1; i < mid; i += 1) if (win[i].low < win[i1].low) i1 = i;
+    for (let i = mid + 1; i < n - 1; i += 1) if (win[i].low < win[i2].low) i2 = i;
+    swingLows.push({ idx: i1, time: win[i1].time, price: win[i1].low });
+    swingLows.push({ idx: i2, time: win[i2].time, price: win[i2].low });
+  }
+  if (swingHighs.length < 2) {
+    const mid = Math.floor(n / 2);
+    let i1 = 0;
+    let i2 = mid;
+    for (let i = 1; i < mid; i += 1) if (win[i].high > win[i1].high) i1 = i;
+    for (let i = mid + 1; i < n - 1; i += 1) if (win[i].high > win[i2].high) i2 = i;
+    swingHighs.push({ idx: i1, time: win[i1].time, price: win[i1].high });
+    swingHighs.push({ idx: i2, time: win[i2].time, price: win[i2].high });
+  }
+
+  const minLow = Math.min(...win.map((c) => c.low));
+  const maxHigh = Math.max(...win.map((c) => c.high));
+  const priceSpan = Math.max(0.01, maxHigh - minLow);
+
+  function buildBestLine(pivots, isSupport) {
+    const recent = pivots.slice(-7);
+    let best = null;
+    let bestScore = Infinity;
+    const lastIdx = n - 1;
+
+    for (let a = 0; a < recent.length - 1; a += 1) {
+      for (let b = a + 1; b < recent.length; b += 1) {
+        const p1 = recent[a];
+        const p2 = recent[b];
+        const dx = p2.idx - p1.idx;
+        if (dx < 5) continue;
+
+        const slope = (p2.price - p1.price) / dx;
+        const projectedEnd = p1.price + slope * (lastIdx - p1.idx);
+
+        // Reject runaway slopes that distort chart scaling
+        if (projectedEnd < minLow - priceSpan * 0.25 || projectedEnd > maxHigh + priceSpan * 0.25) {
+          continue;
+        }
+
+        // Count intermediate close violations; prefer recent well-respected trendlines
+        let breaches = 0;
+        for (let i = p1.idx; i <= lastIdx; i += 1) {
+          const lineVal = p1.price + slope * (i - p1.idx);
+          if (isSupport && win[i].close < lineVal * 0.992) breaches += 1;
+          if (!isSupport && win[i].close > lineVal * 1.008) breaches += 1;
+        }
+
+        const recencyBonus = (lastIdx - p2.idx) * 0.08;
+        const score = breaches * 2.5 + recencyBonus - Math.min(dx, 35) * 0.04;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { p1, p2, slope, projectedEnd };
+        }
+      }
+    }
+
+    if (!best) return null;
+    const dir =
+      best.slope > priceSpan * 0.002
+        ? 'UP'
+        : best.slope < -priceSpan * 0.002
+          ? 'DOWN'
+          : 'FLAT';
+
+    return {
+      startIdx: startOffset + best.p1.idx,
+      endIdx: startOffset + (n - 1),
+      slopePerBar: Number(best.slope.toFixed(4)),
+      direction: dir,
+      currentValue: Number(best.projectedEnd.toFixed(2)),
+      points: [
+        { time: best.p1.time, value: Number(best.p1.price.toFixed(4)) },
+        { time: win[n - 1].time, value: Number(best.projectedEnd.toFixed(4)) },
+      ],
+      valueAt(globalIdx) {
+        return best.p1.price + best.slope * (globalIdx - (startOffset + best.p1.idx));
+      },
+    };
+  }
+
+  const support = buildBestLine(swingLows, true);
+  const resistance = buildBestLine(swingHighs, false);
+
+  const lastClose = win[n - 1].close;
+  const prevClose = win[n - 2]?.close ?? lastClose;
+  let status = 'IN_CHANNEL';
+  let statusLabelTh = 'เคลื่อนไหวในกรอบเทรนไลน์';
+
+  if (resistance && lastClose > resistance.currentValue * 1.002 && prevClose <= resistance.currentValue * 1.005) {
+    status = 'BREAKOUT_UP';
+    statusLabelTh = 'ทะลุเทรนไลน์แนวต้าน (Breakout)';
+  } else if (support && lastClose < support.currentValue * 0.998 && prevClose >= support.currentValue * 0.995) {
+    status = 'BREAKDOWN_DOWN';
+    statusLabelTh = 'หลุดเทรนไลน์แนวรับ (Breakdown)';
+  } else if (support && Math.abs(lastClose - support.currentValue) / lastClose <= 0.02) {
+    status = 'NEAR_SUPPORT';
+    statusLabelTh = 'ทดสอบเทรนไลน์แนวรับ';
+  } else if (resistance && Math.abs(resistance.currentValue - lastClose) / lastClose <= 0.02) {
+    status = 'NEAR_RESISTANCE';
+    statusLabelTh = 'ใกล้ชนเทรนไลน์แนวต้าน';
+  } else if (support?.direction === 'UP' && resistance?.direction === 'UP') {
+    status = 'UPTREND';
+    statusLabelTh = 'กรอบเทรนไลน์ขาขึ้น';
+  } else if (support?.direction === 'DOWN' && resistance?.direction === 'DOWN') {
+    status = 'DOWNTREND';
+    statusLabelTh = 'กรอบเทรนไลน์ขาลง';
+  }
+
+  return {
+    support: support
+      ? {
+          direction: support.direction,
+          currentValue: support.currentValue,
+          points: support.points,
+          startIdx: support.startIdx,
+          valueAt: support.valueAt,
+        }
+      : null,
+    resistance: resistance
+      ? {
+          direction: resistance.direction,
+          currentValue: resistance.currentValue,
+          points: resistance.points,
+          startIdx: resistance.startIdx,
+          valueAt: resistance.valueAt,
+        }
+      : null,
+    status,
+    statusLabelTh,
+  };
+}
+
+/**
+ * Detects high-probability Japanese Candlestick reversal & momentum patterns at bar index `idx`.
+ */
+function detectCandlestickPattern(candles, idx) {
+  if (idx < 2 || idx >= candles.length) return null;
+  const c = candles[idx];
+  const p = candles[idx - 1];
+  const p2 = candles[idx - 2];
+
+  const body = Math.abs(c.close - c.open);
+  const range = Math.max(0.0001, c.high - c.low);
+  const upperWick = c.high - Math.max(c.open, c.close);
+  const lowerWick = Math.min(c.open, c.close) - c.low;
+  const isBull = c.close > c.open;
+  const isBear = c.close < c.open;
+
+  const pBody = Math.abs(p.close - p.open);
+  const pRange = Math.max(0.0001, p.high - p.low);
+  const pBull = p.close > p.open;
+  const pBear = p.close < p.open;
+
+  const p2Body = Math.abs(p2.close - p2.open);
+  const p2Bull = p2.close > p2.open;
+  const p2Bear = p2.close < p2.open;
+
+  // Short-term prior direction (last 3 bars before current)
+  const prevMove = candles[idx - 1].close - candles[Math.max(0, idx - 4)].close;
+
+  // 1. Morning Star (3-bar bullish reversal)
+  if (
+    p2Bear &&
+    p2Body / Math.max(0.0001, p2.high - p2.low) >= 0.45 &&
+    pBody <= p2Body * 0.45 &&
+    isBull &&
+    c.close >= (p2.open + p2.close) / 2 &&
+    body >= p2Body * 0.5
+  ) {
+    return {
+      type: 'BUY',
+      nameEn: 'Morning Star',
+      nameTh: 'Morning Star (ดาวรุ่งกลับตัวขึ้น)',
+      strength: 3,
+    };
+  }
+
+  // 2. Evening Star (3-bar bearish reversal)
+  if (
+    p2Bull &&
+    p2Body / Math.max(0.0001, p2.high - p2.low) >= 0.45 &&
+    pBody <= p2Body * 0.45 &&
+    isBear &&
+    c.close <= (p2.open + p2.close) / 2 &&
+    body >= p2Body * 0.5
+  ) {
+    return {
+      type: 'SELL',
+      nameEn: 'Evening Star',
+      nameTh: 'Evening Star (ดาวค่ำกลับตัวลง)',
+      strength: 3,
+    };
+  }
+
+  // 3. Bullish Engulfing
+  if (
+    pBear &&
+    isBull &&
+    pBody / pRange >= 0.25 &&
+    c.open <= p.close * 1.003 &&
+    c.close >= p.open &&
+    body >= pBody * 1.08
+  ) {
+    return {
+      type: 'BUY',
+      nameEn: 'Bullish Engulfing',
+      nameTh: 'Bullish Engulfing (แท่งเขียวกลืนกิน)',
+      strength: 3,
+    };
+  }
+
+  // 4. Bearish Engulfing
+  if (
+    pBull &&
+    isBear &&
+    pBody / pRange >= 0.25 &&
+    c.open >= p.close * 0.997 &&
+    c.close <= p.open &&
+    body >= pBody * 1.08
+  ) {
+    return {
+      type: 'SELL',
+      nameEn: 'Bearish Engulfing',
+      nameTh: 'Bearish Engulfing (แท่งแดงกลืนกิน)',
+      strength: 3,
+    };
+  }
+
+  // 5. Hammer / Bullish Pin Bar (after dip)
+  if (
+    prevMove < 0 &&
+    lowerWick >= Math.max(body * 2.1, range * 0.56) &&
+    upperWick <= range * 0.18 &&
+    body / range <= 0.35
+  ) {
+    return {
+      type: 'BUY',
+      nameEn: 'Hammer',
+      nameTh: 'Hammer (แท่งค้อนแรงซื้อดันกลับ)',
+      strength: 2,
+    };
+  }
+
+  // 6. Shooting Star / Bearish Pin Bar (after rally)
+  if (
+    prevMove > 0 &&
+    upperWick >= Math.max(body * 2.1, range * 0.56) &&
+    lowerWick <= range * 0.18 &&
+    body / range <= 0.35
+  ) {
+    return {
+      type: 'SELL',
+      nameEn: 'Shooting Star',
+      nameTh: 'Shooting Star (ดาวตกแรงขายกด)',
+      strength: 2,
+    };
+  }
+
+  // 7. Strong Bullish / Bearish Marubozu Momentum Candle
+  const avgRange =
+    candles
+      .slice(Math.max(0, idx - 10), idx)
+      .reduce((acc, bar) => acc + (bar.high - bar.low), 0) / Math.max(1, Math.min(10, idx));
+
+  if (isBull && body / range >= 0.78 && range >= avgRange * 1.35) {
+    return {
+      type: 'BUY',
+      nameEn: 'Bullish Marubozu',
+      nameTh: 'Bullish Marubozu (แท่งเขียวเต็มแท่งแรงซื้อหนาแน่น)',
+      strength: 2,
+    };
+  }
+
+  if (isBear && body / range >= 0.78 && range >= avgRange * 1.35) {
+    return {
+      type: 'SELL',
+      nameEn: 'Bearish Marubozu',
+      nameTh: 'Bearish Marubozu (แท่งแดงเต็มแท่งแรงเทขายหนัก)',
+      strength: 2,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Generates actionable BUY / SELL points on the chart by fusing:
+ * 1) Real timestamped news headlines & sentiment
+ * 2) Japanese Candlestick patterns (Engulfing, Hammer, Shooting Star, Morning/Evening Star, Marubozu)
+ * 3) Auto Trendline breakouts / bounces + EMA20 / RSI confirmations
+ */
+function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'USD', precomputedTrendlines = null) {
   if (!candles.length) return [];
 
+  const trendlines = precomputedTrendlines || computeTrendlines(candles);
   const closes = candles.map((c) => c.close);
   const ema20Arr = calcEMA(closes, Math.min(20, Math.max(5, Math.floor(candles.length / 3))));
   const rsiArr = calcRSI(closes, 14);
@@ -595,12 +916,9 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
   const lastIdx = candles.length - 1;
   const signalsByBar = new Map();
 
-  // Helper: map a real news timestamp to the closest visible chart candle
   function findBarIndexForTimestamp(tsMs) {
     if (!Number.isFinite(tsMs)) return lastIdx;
-    // If news is newer than latest bar (e.g. after-hours / weekend), attach to latest bar
     if (tsMs >= candles[lastIdx].time * 1000) return lastIdx;
-    // Ignore news older than visible chart range by > 3 days
     if (tsMs < firstTimeMs - 3 * 86400000) return -1;
 
     let bestIdx = lastIdx;
@@ -615,7 +933,7 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     return bestIdx;
   }
 
-  // 1. Aggregate real news sentiment per candle bar
+  // 1. Real News Signals (enriched with Candlestick Pattern & Trendline confirmation!)
   const barNewsBuckets = new Map();
   for (const item of newsItems || []) {
     if (!item || item.sentiment === 'neutral' || Math.abs(item.sentimentScore || 0) < 0.2) continue;
@@ -630,10 +948,11 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     const netScore = bucket.reduce((acc, n) => acc + (n.sentimentScore || 0), 0) / bucket.length;
     if (Math.abs(netScore) < 0.15) continue;
 
-    // Pick strongest matching headline for this bar
     const sorted = [...bucket].sort((a, b) => Math.abs(b.sentimentScore) - Math.abs(a.sentimentScore));
     const topNews = sorted[0];
     const isBuy = netScore > 0;
+    const candlePat = detectCandlestickPattern(candles, idx);
+    const candleAligned = candlePat && candlePat.type === (isBuy ? 'BUY' : 'SELL');
 
     const ema20 = ema20Arr[idx];
     const rsi = rsiArr[idx];
@@ -641,16 +960,13 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
       ? (ema20 == null || bar.close >= ema20 * 0.985) && (rsi == null || rsi < 72)
       : (ema20 == null || bar.close <= ema20 * 1.015) || (rsi != null && rsi > 66);
 
-    const source = techAligned ? 'NEWS+TECH' : 'NEWS';
-    const confidence = techAligned ? 'สูง' : 'ปานกลาง';
+    const source = candleAligned ? 'NEWS+CANDLE' : techAligned ? 'NEWS+TECH' : 'NEWS';
+    const confidence = candleAligned ? 'สูงมาก' : techAligned ? 'สูง' : 'ปานกลาง';
 
+    const candleNote = candleAligned ? ` + แท่งเทียน ${candlePat.nameTh}` : '';
     const reason = isBuy
-      ? techAligned
-        ? `ข่าวบวกจริง (${bucket.length} ข่าว) สอดคล้องแนวโน้มราคาที่ยืนรับได้ (${formatCurrency(bar.close, currency)})`
-        : `มีข่าวบวกเด่นเข้ามากระตุ้น (${bucket.length} ข่าว) น่าจับตาจังหวะเข้าซื้อ`
-      : techAligned
-        ? `ข่าวลบจริง (${bucket.length} ข่าว) กดดันพร้อมสัญญาณเทคนิคอ่อนตัว (${formatCurrency(bar.close, currency)})`
-        : `มีข่าวลบเข้ามากดดัน (${bucket.length} ข่าว) ควรระวังแรงขายทำกำไร`;
+      ? `ข่าวบวกจริง (${bucket.length} ข่าว)${candleNote} สนับสนุนจุดเข้าซื้อที่ ${formatCurrency(bar.close, currency)}`
+      : `ข่าวลบจริง (${bucket.length} ข่าว)${candleNote} กดดันราคาที่ ${formatCurrency(bar.close, currency)}`;
 
     signalsByBar.set(idx, {
       time: bar.time,
@@ -658,7 +974,8 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
       source,
       confidence,
       price: Number(bar.close.toFixed(2)),
-      label: isBuy ? 'BUY ข่าวบวก' : 'SELL ข่าวลบ',
+      label: isBuy ? 'BUY ข่าว' : 'SELL ข่าว',
+      pattern: candleAligned ? candlePat.nameTh : null,
       headline: topNews.title,
       newsUrl: topNews.url,
       newsSource: topNews.source,
@@ -669,37 +986,133 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     });
   }
 
-  // 2. Supplement clean technical swing Buy/Sell points across earlier bars (spaced >= 7 bars apart)
-  let lastTechIdx = -10;
-  let lastTechType = null;
-  for (let i = 15; i < candles.length - 1; i += 1) {
-    if (signalsByBar.has(i) || i - lastTechIdx < 7) continue;
+  // 2. Candlestick Pattern + Trendline Breakout/Bounce Buy & Sell Signals across chart
+  let lastSignalIdx = -10;
+  let lastSignalType = null;
+
+  for (let i = 10; i < candles.length; i += 1) {
+    if (signalsByBar.has(i) || i - lastSignalIdx < 6) continue;
     const bar = candles[i];
     const prev = candles[i - 1];
     const ema = ema20Arr[i];
     const prevEma = ema20Arr[i - 1];
     const rsi = rsiArr[i];
     const hist = macdHist[i];
+    const pat = detectCandlestickPattern(candles, i);
 
+    // Trendline breakout / bounce check
+    const resVal = trendlines.resistance && i >= trendlines.resistance.startIdx ? trendlines.resistance.valueAt(i) : null;
+    const prevResVal = trendlines.resistance && i - 1 >= trendlines.resistance.startIdx ? trendlines.resistance.valueAt(i - 1) : null;
+    const supVal = trendlines.support && i >= trendlines.support.startIdx ? trendlines.support.valueAt(i) : null;
+    const prevSupVal = trendlines.support && i - 1 >= trendlines.support.startIdx ? trendlines.support.valueAt(i - 1) : null;
+
+    const brokeResUp = resVal != null && prevResVal != null && prev.close <= prevResVal && bar.close > resVal * 1.003 && bar.close > bar.open;
+    const bouncedSup = supVal != null && bar.low <= supVal * 1.012 && bar.close > supVal * 1.004 && bar.close > bar.open;
+    const brokeSupDown = supVal != null && prevSupVal != null && prev.close >= prevSupVal && bar.close < supVal * 0.997 && bar.close < bar.open;
+
+    // Priority A: Strong Candlestick Pattern (or Candlestick + Trendline)
+    if (pat && pat.type === 'BUY' && lastSignalType !== 'BUY' && (rsi == null || rsi < 68)) {
+      const tlNote = brokeResUp
+        ? ' พร้อมทะลุเทรนไลน์แนวต้าน'
+        : bouncedSup
+          ? ' เด้งรับบนเทรนไลน์แนวรับ'
+          : '';
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'BUY',
+        source: brokeResUp || bouncedSup ? 'CANDLE+TREND' : 'CANDLE',
+        confidence: brokeResUp || bouncedSup || pat.strength >= 3 ? 'สูง' : 'ปานกลาง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'BUY แท่งเทียน',
+        pattern: pat.nameTh,
+        headline: null,
+        newsUrl: null,
+        newsSource: pat.nameEn,
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: `เกิดแท่งเทียน ${pat.nameTh}${tlNote} ที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastSignalIdx = i;
+      lastSignalType = 'BUY';
+      continue;
+    }
+
+    if (pat && pat.type === 'SELL' && lastSignalType !== 'SELL' && (rsi == null || rsi > 34)) {
+      const tlNote = brokeSupDown ? ' พร้อมหลุดเทรนไลน์แนวรับ' : '';
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'SELL',
+        source: brokeSupDown ? 'CANDLE+TREND' : 'CANDLE',
+        confidence: brokeSupDown || pat.strength >= 3 ? 'สูง' : 'ปานกลาง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'SELL แท่งเทียน',
+        pattern: pat.nameTh,
+        headline: null,
+        newsUrl: null,
+        newsSource: pat.nameEn,
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: `เกิดแท่งเทียน ${pat.nameTh}${tlNote} ที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastSignalIdx = i;
+      lastSignalType = 'SELL';
+      continue;
+    }
+
+    // Priority B: Pure Trendline Breakout / Breakdown
+    if (brokeResUp && lastSignalType !== 'BUY') {
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'BUY',
+        source: 'TREND',
+        confidence: 'สูง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'BUY เทรนไลน์',
+        pattern: 'Trendline Breakout',
+        headline: null,
+        newsUrl: null,
+        newsSource: 'Trendline',
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: `ราคาทะลุเส้นเทรนไลน์แนวต้านขึ้นมายืนที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastSignalIdx = i;
+      lastSignalType = 'BUY';
+      continue;
+    }
+
+    if (brokeSupDown && lastSignalType !== 'SELL') {
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'SELL',
+        source: 'TREND',
+        confidence: 'สูง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'SELL เทรนไลน์',
+        pattern: 'Trendline Breakdown',
+        headline: null,
+        newsUrl: null,
+        newsSource: 'Trendline',
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: `ราคาหลุดเส้นเทรนไลน์แนวรับลงมาที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastSignalIdx = i;
+      lastSignalType = 'SELL';
+      continue;
+    }
+
+    // Priority C: EMA20 / RSI Swing fallback
     const bullishReclaim =
-      ema != null &&
-      prevEma != null &&
-      prev.close < prevEma &&
-      bar.close > ema &&
-      bar.close > bar.open &&
-      (rsi == null || rsi < 66);
-    const oversoldBounce = rsi != null && rsiArr[i - 1] != null && rsiArr[i - 1] <= 36 && rsi > rsiArr[i - 1] && bar.close > bar.open;
-
+      ema != null && prevEma != null && prev.close < prevEma && bar.close > ema && bar.close > bar.open && (rsi == null || rsi < 66);
     const bearishBreak =
-      ema != null &&
-      prevEma != null &&
-      prev.close > prevEma &&
-      bar.close < ema &&
-      bar.close < bar.open &&
-      (hist == null || hist < 0);
-    const overboughtReject = rsi != null && rsiArr[i - 1] != null && rsiArr[i - 1] >= 71 && rsi < rsiArr[i - 1] && bar.close < bar.open;
+      ema != null && prevEma != null && prev.close > prevEma && bar.close < ema && bar.close < bar.open && (hist == null || hist < 0);
 
-    if ((bullishReclaim || oversoldBounce) && lastTechType !== 'BUY') {
+    if (bullishReclaim && lastSignalType !== 'BUY') {
       signalsByBar.set(i, {
         time: bar.time,
         type: 'BUY',
@@ -707,19 +1120,18 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         confidence: 'ปานกลาง',
         price: Number(bar.close.toFixed(2)),
         label: 'BUY',
+        pattern: null,
         headline: null,
         newsUrl: null,
-        newsSource: 'Technical',
+        newsSource: 'EMA20',
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: oversoldBounce
-          ? `จุดรีบาวด์จากเขต Oversold (RSI ${rsi.toFixed(1)}) ที่ ${formatCurrency(bar.close, currency)}`
-          : `ราคาตัดกลับขึ้นยืนเหนือเส้น EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `แท่งเทียนปิดตัดกลับขึ้นเหนือ EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
       });
-      lastTechIdx = i;
-      lastTechType = 'BUY';
-    } else if ((bearishBreak || overboughtReject) && lastTechType !== 'SELL') {
+      lastSignalIdx = i;
+      lastSignalType = 'BUY';
+    } else if (bearishBreak && lastSignalType !== 'SELL') {
       signalsByBar.set(i, {
         time: bar.time,
         type: 'SELL',
@@ -727,26 +1139,42 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         confidence: 'ปานกลาง',
         price: Number(bar.close.toFixed(2)),
         label: 'SELL',
+        pattern: null,
         headline: null,
         newsUrl: null,
-        newsSource: 'Technical',
+        newsSource: 'EMA20',
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: overboughtReject
-          ? `จุดพักตัวจากเขต Overbought (RSI ${rsi.toFixed(1)}) ที่ ${formatCurrency(bar.close, currency)}`
-          : `ราคาหลุดต่ำกว่าเส้น EMA 20 พร้อมแรงขายที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `แท่งเทียนปิดหลุดต่ำกว่า EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
       });
-      lastTechIdx = i;
-      lastTechType = 'SELL';
+      lastSignalIdx = i;
+      lastSignalType = 'SELL';
     }
   }
 
   return Array.from(signalsByBar.values()).sort((a, b) => a.time - b.time);
 }
 
+function serializeTrendlines(tl) {
+  if (!tl) return null;
+  return {
+    status: tl.status,
+    statusLabelTh: tl.statusLabelTh,
+    support: tl.support
+      ? { direction: tl.support.direction, currentValue: tl.support.currentValue, points: tl.support.points }
+      : null,
+    resistance: tl.resistance
+      ? { direction: tl.resistance.direction, currentValue: tl.resistance.currentValue, points: tl.resistance.points }
+      : null,
+  };
+}
+
 module.exports = {
   computeIndicatorSeries,
+  computeTrendlines,
+  serializeTrendlines,
+  detectCandlestickPattern,
   generateChartBuySellSignals,
   analyzeStock,
   generateAiDeepDive,

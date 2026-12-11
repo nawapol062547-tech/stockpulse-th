@@ -10,10 +10,12 @@ class StockChartController {
     this.showBollinger = false;
     this.showLevels = true;
     this.showSignals = true;
+    this.showTrendlines = true;
     this.theme = 'dark';
     this.lastChartData = null;
     this.lastTradePlan = null;
     this.lastSignals = [];
+    this.lastTrendlines = null;
     this.priceLines = [];
     this.lastBar = null;
 
@@ -78,7 +80,7 @@ class StockChartController {
 
     this.ema20Series = this.mainChart.addLineSeries({
       color: '#3b82f6',
-      lineWidth: 1.7,
+      lineWidth: 1.6,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
@@ -86,7 +88,7 @@ class StockChartController {
 
     this.ema50Series = this.mainChart.addLineSeries({
       color: '#eab308',
-      lineWidth: 1.7,
+      lineWidth: 1.6,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
@@ -110,6 +112,25 @@ class StockChartController {
       lastValueVisible: false,
       crosshairMarkerVisible: false,
       visible: this.showBollinger,
+    });
+
+    // Auto Trendlines (Diagonal Support & Resistance Rays)
+    this.supportTrendSeries = this.mainChart.addLineSeries({
+      color: 'rgba(16, 185, 129, 0.9)',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      visible: this.showTrendlines,
+    });
+
+    this.resistanceTrendSeries = this.mainChart.addLineSeries({
+      color: 'rgba(244, 63, 94, 0.9)',
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      visible: this.showTrendlines,
     });
 
     // RSI(14) sub-chart
@@ -307,6 +328,22 @@ class StockChartController {
     this.applySignalMarkers(this.lastSignals);
   }
 
+  setShowTrendlines(visible) {
+    this.showTrendlines = visible;
+    this.supportTrendSeries?.applyOptions({ visible });
+    this.resistanceTrendSeries?.applyOptions({ visible });
+  }
+
+  applyTrendlines(trendlines = null) {
+    this.lastTrendlines = trendlines;
+    const supPts = trendlines?.support?.points || [];
+    const resPts = trendlines?.resistance?.points || [];
+    this.supportTrendSeries?.setData(supPts);
+    this.resistanceTrendSeries?.setData(resPts);
+    this.supportTrendSeries?.applyOptions({ visible: this.showTrendlines && supPts.length >= 2 });
+    this.resistanceTrendSeries?.applyOptions({ visible: this.showTrendlines && resPts.length >= 2 });
+  }
+
   applySignalMarkers(signals = []) {
     this.lastSignals = Array.isArray(signals) ? signals : [];
     if (!this.priceSeries || typeof this.priceSeries.setMarkers !== 'function') return;
@@ -447,6 +484,7 @@ class StockChartController {
     }
 
     this.applyTradePlanLines(tradePlan || this.lastTradePlan);
+    this.applyTrendlines(chartData.trendlines || null);
     this.applySignalMarkers(chartData.signals || []);
     this.mainChart.timeScale().fitContent();
     this.rsiChart.timeScale().fitContent();

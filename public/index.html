@@ -132,7 +132,12 @@
           </div>
 
           <div class="chart-tools">
-            <label class="signal-toggle-pill" title="แสดงจุด BUY / SELL บนกราฟจากข่าวจริงและเทคนิค">
+            <label class="signal-toggle-pill" title="แสดงเส้นเทรนไลน์แนวรับ-แนวต้านอัตโนมัติ">
+              <input type="checkbox" id="toggle-trendlines" checked />
+              <span>เทรนไลน์</span>
+            </label>
+
+            <label class="signal-toggle-pill" title="แสดงจุด BUY / SELL บนกราฟจากข่าวจริง แท่งเทียน และเทรนไลน์">
               <input type="checkbox" id="toggle-signals" checked />
               <span>จุด Buy / Sell</span>
             </label>
@@ -235,7 +240,7 @@
 
         <!-- Clean Tabbed Details -->
         <div class="detail-tabs" role="tablist">
-          <button type="button" class="dtab active" data-dtab="signals" id="dtab-signals">จุด Buy / Sell จากข่าว <span class="num muted-xs" id="signals-count"></span></button>
+          <button type="button" class="dtab active" data-dtab="signals" id="dtab-signals">จุด Buy / Sell (ข่าว+แท่งเทียน) <span class="num muted-xs" id="signals-count"></span></button>
           <button type="button" class="dtab" data-dtab="reasons" id="dtab-reasons">ทำไมถึงน่าซื้อ</button>
           <button type="button" class="dtab" data-dtab="tech" id="dtab-tech">ตัวชี้วัดเทคนิค</button>
           <button type="button" class="dtab" data-dtab="stocknews" id="dtab-stocknews">ข่าวหุ้นนี้ <span class="num muted-xs" id="stock-news-count"></span></button>
