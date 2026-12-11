@@ -95,44 +95,85 @@ function calcBollinger(closes, period = 20, mult = 2) {
   };
 }
 
-function calcATR(candles, period = 14) {
-  if (candles.length < 2) return 0;
-  const trs = [];
+function calcATRSeries(candles, period = 14) {
+  const out = new Array(candles.length).fill(null);
+  if (candles.length <= period) return out;
+  const trs = new Array(candles.length).fill(0);
   for (let i = 1; i < candles.length; i += 1) {
     const cur = candles[i];
     const prevClose = candles[i - 1].close;
-    const tr = Math.max(
+    trs[i] = Math.max(
       cur.high - cur.low,
       Math.abs(cur.high - prevClose),
       Math.abs(cur.low - prevClose)
     );
-    trs.push(tr);
   }
-  const window = trs.slice(-Math.min(period, trs.length));
-  return window.reduce((a, b) => a + b, 0) / window.length;
+  let sum = 0;
+  for (let i = 1; i <= period; i += 1) sum += trs[i];
+  let prev = sum / period;
+  out[period] = prev;
+  for (let i = period + 1; i < candles.length; i += 1) {
+    prev = (prev * (period - 1) + trs[i]) / period;
+    out[i] = prev;
+  }
+  return out;
+}
+
+function calcATR(candles, period = 14) {
+  const series = calcATRSeries(candles, period);
+  for (let i = series.length - 1; i >= 0; i -= 1) {
+    if (series[i] != null) return series[i];
+  }
+  if (candles.length < 2) return 0;
+  let sum = 0;
+  for (let i = 1; i < candles.length; i += 1) {
+    sum += Math.max(
+      candles[i].high - candles[i].low,
+      Math.abs(candles[i].high - candles[i - 1].close),
+      Math.abs(candles[i].low - candles[i - 1].close)
+    );
+  }
+  return sum / (candles.length - 1);
 }
 
 function computeIndicatorSeries(candles) {
   const closes = candles.map((c) => c.close);
   const ema20Arr = calcEMA(closes, 20);
   const ema50Arr = calcEMA(closes, 50);
+  const ema200Arr = calcEMA(closes, 200);
   const rsiArr = calcRSI(closes, 14);
+  const atrArr = calcATRSeries(candles, 14);
   const { macdLine: macdArr, signalLine: sigArr, histogram: histArr } = calcMACD(closes);
 
   const ema20 = [];
   const ema50 = [];
+  const ema200 = [];
   const rsi14 = [];
   const bbUpper = [];
   const bbLower = [];
   const macdLine = [];
   const macdSignal = [];
   const macdHistogram = [];
+  const chandelierStop = [];
 
   for (let i = 0; i < candles.length; i += 1) {
     const time = candles[i].time;
     if (ema20Arr[i] != null) ema20.push({ time, value: Number(ema20Arr[i].toFixed(4)) });
     if (ema50Arr[i] != null) ema50.push({ time, value: Number(ema50Arr[i].toFixed(4)) });
+    if (ema200Arr[i] != null) ema200.push({ time, value: Number(ema200Arr[i].toFixed(4)) });
     if (rsiArr[i] != null) rsi14.push({ time, value: Number(rsiArr[i].toFixed(2)) });
+
+    // Rolling 22-bar Chandelier ATR Trailing Stop (adaptive 3.5x in uptrend, 2.5x below EMA50)
+    if (i >= 14 && atrArr[i] != null) {
+      const lookStart = Math.max(0, i - 21);
+      let hh = -Infinity;
+      for (let j = lookStart; j <= i; j += 1) {
+        if (candles[j].high > hh) hh = candles[j].high;
+      }
+      const mult = ema50Arr[i] != null && candles[i].close < ema50Arr[i] ? 2.5 : 3.5;
+      const stopVal = Math.max(0.01, hh - atrArr[i] * mult);
+      chandelierStop.push({ time, value: Number(stopVal.toFixed(4)) });
+    }
 
     if (i >= 19) {
       const slice = closes.slice(i - 19, i + 1);
@@ -154,7 +195,7 @@ function computeIndicatorSeries(candles) {
     }
   }
 
-  return { ema20, ema50, rsi14, bbUpper, bbLower, macdLine, macdSignal, macdHistogram };
+  return { ema20, ema50, ema200, rsi14, bbUpper, bbLower, macdLine, macdSignal, macdHistogram, chandelierStop };
 }
 
 function roundPrice(value, currency) {
@@ -177,7 +218,7 @@ function formatCurrency(value, currency) {
   })}`;
 }
 
-// ---------- Multi-Factor Technical + News Analysis ----------
+// ---------- Multi-Factor Technical + News Analysis (v3: EMA200 Regime + ATR Trailing + Volume Candle) ----------
 
 async function analyzeStock(symbol, { includeAi = false } = {}) {
   const cleanSymbol = String(symbol || '').trim().toUpperCase();
@@ -185,9 +226,10 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
   const cached = !includeAi ? cache.get(cacheKey) : null;
   if (cached) return cached;
 
+  // Fetch 1y daily bars (~250 bars) so EMA 200 macro regime is always computed on real data
   const [chart, news] = await Promise.all([
-    fetchChartData(cleanSymbol, '6mo', '1d'),
-    fetchSymbolNews(cleanSymbol, 8),
+    fetchChartData(cleanSymbol, '1y', '1d'),
+    fetchSymbolNews(cleanSymbol, 10),
   ]);
 
   const candles = chart.candles;
@@ -202,6 +244,7 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
 
   const ema20Arr = calcEMA(closes, 20);
   const ema50Arr = calcEMA(closes, 50);
+  const ema200Arr = calcEMA(closes, Math.min(200, Math.max(50, closes.length - 5)));
   const rsiArr = calcRSI(closes, 14);
   const { macdLine, signalLine, histogram } = calcMACD(closes);
   const bollinger = calcBollinger(closes, 20, 2);
@@ -209,15 +252,21 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
 
   const ema20 = ema20Arr[lastIdx] ?? price;
   const ema50 = ema50Arr[lastIdx] ?? ema20;
+  const ema200 = ema200Arr[lastIdx] ?? ema50;
   const rsi14 = rsiArr[lastIdx] ?? 50;
   const macdVal = macdLine[lastIdx] ?? 0;
   const signalVal = signalLine[lastIdx] ?? 0;
   const histVal = histogram[lastIdx] ?? 0;
   const prevHistVal = histogram[lastIdx - 1] ?? histVal;
 
+  const inBullRegime = price > ema200;
+  const regime = inBullRegime ? 'BULL' : 'BEAR';
+  const regimeLabelTh = inBullRegime ? 'ขาขึ้นใหญ่ (> EMA 200)' : 'ขาลงใหญ่ (< EMA 200)';
+
   const recent20 = candles.slice(-20);
   const support20 = Math.min(...recent20.map((c) => c.low));
   const resistance20 = Math.max(...recent20.map((c) => c.high));
+  const highest22 = Math.max(...candles.slice(-22).map((c) => c.high));
 
   const avgVol20 = volumes.slice(-21, -1).reduce((a, b) => a + b, 0) / Math.max(1, volumes.slice(-21, -1).length);
   const latestVol = chart.volume || volumes[lastIdx] || avgVol20;
@@ -225,6 +274,9 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
 
   const price20Ago = closes[Math.max(0, lastIdx - 20)];
   const momentum20d = price20Ago > 0 ? ((price - price20Ago) / price20Ago) * 100 : 0;
+
+  // Check latest 2 bars for high-accuracy candlestick patterns
+  const latestCandlePat = detectCandlestickPattern(candles, lastIdx) || detectCandlestickPattern(candles, lastIdx - 1);
 
   // News sentiment summary
   const positiveNews = news.filter((n) => n.sentiment === 'positive');
@@ -234,21 +286,23 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
     : 0;
 
   // --- Scoring Components (Total 0 - 100) ---
-  // 1. Trend (0 - 30)
-  let trendScore = 15;
-  if (price > ema20) trendScore += 6;
-  else trendScore -= 5;
-  if (price > ema50) trendScore += 5;
+  // 1. Trend + Macro EMA 200 Regime (0 - 30)
+  let trendScore = 13;
+  if (inBullRegime) trendScore += 6;
+  else trendScore -= 6;
+  if (price > ema20) trendScore += 5;
   else trendScore -= 4;
-  if (ema20 > ema50) trendScore += 4;
+  if (price > ema50) trendScore += 4;
   else trendScore -= 3;
+  if (ema20 > ema50) trendScore += 2;
+  else trendScore -= 2;
   trendScore = Math.max(0, Math.min(30, trendScore));
 
   // 2. Momentum (0 - 25)
   let momentumScore = 12;
-  if (rsi14 >= 42 && rsi14 <= 66) momentumScore += 7;
-  else if (rsi14 < 36) momentumScore += 6; // Oversold rebound setup
-  else if (rsi14 > 75) momentumScore -= 6; // Overheated / pullback risk
+  if (rsi14 >= 42 && rsi14 <= 68) momentumScore += 7;
+  else if (rsi14 < 35) momentumScore += 6;
+  else if (rsi14 > 76) momentumScore -= 6;
   else if (rsi14 < 42) momentumScore -= 1;
 
   if (macdVal > signalVal) momentumScore += 4;
@@ -257,18 +311,25 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
   else momentumScore -= 1;
   momentumScore = Math.max(0, Math.min(25, momentumScore));
 
-  // 3. Volume & Structure (0 - 20)
+  // 3. Volume, Candlestick & Structure (0 - 20)
   let structureScore = 10;
-  if (volumeRatio >= 1.25 && chart.changePercent >= 0) structureScore += 6;
+  if (volumeRatio >= 1.15 && chart.changePercent >= 0) structureScore += 5;
   else if (volumeRatio >= 1.35 && chart.changePercent < -1.5) structureScore -= 5;
-  else if (volumeRatio >= 1.0 && chart.changePercent > 0) structureScore += 3;
+  else if (volumeRatio >= 1.0 && chart.changePercent > 0) structureScore += 2;
+
+  // Stat-weighted candlestick boost (proven by 20Y NVDA study: Bullish Marubozu/Engulfing/Hammer > EMA200)
+  if (latestCandlePat) {
+    if (latestCandlePat.type === 'BUY' && inBullRegime && volumeRatio >= 1.0) structureScore += 4;
+    else if (latestCandlePat.type === 'BUY') structureScore += 2;
+    else if (latestCandlePat.type === 'SELL' && !inBullRegime) structureScore -= 4;
+    else if (latestCandlePat.type === 'SELL' && rsi14 > 75) structureScore -= 3;
+  }
 
   if (bollinger) {
-    if (bollinger.percentB >= 0.2 && bollinger.percentB <= 0.78) structureScore += 3;
-    else if (bollinger.percentB < 0.15) structureScore += 2; // Near lower band support
-    else if (bollinger.percentB > 0.95) structureScore -= 3; // Stretched above upper band
+    if (bollinger.percentB >= 0.2 && bollinger.percentB <= 0.78) structureScore += 2;
+    else if (bollinger.percentB < 0.15) structureScore += 1;
+    else if (bollinger.percentB > 0.96) structureScore -= 2;
   }
-  if (chart.changePercent > 0.3 && chart.changePercent < 6) structureScore += 1;
   structureScore = Math.max(0, Math.min(20, structureScore));
 
   // 4. News Sentiment (0 - 25)
@@ -291,7 +352,7 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
     signalLabelTh = 'ระมัดระวัง';
   }
 
-  // --- Actionable Trade Plan (Entry Zone, Target Price, Stop Loss) ---
+  // --- Actionable Trade Plan + Dynamic Chandelier ATR Trailing Stop + Hybrid 50/50 Plan ---
   const anchorEntry = price > ema20 ? Math.max(ema20, price - atr * 0.55) : price;
   const entryLow = roundPrice(Math.max(support20 * 0.995, anchorEntry - atr * 0.35), chart.currency);
   const entryHigh = roundPrice(Math.max(entryLow, Math.min(price * 1.006, price + atr * 0.18)), chart.currency);
@@ -300,85 +361,87 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
   const rawStop = Math.min(entryLow - atr * 1.15, support20 * 0.985);
   const stopLoss = roundPrice(Math.max(price * 0.86, Math.min(entryLow * 0.975, rawStop)), chart.currency);
 
+  const atrMult = inBullRegime ? 3.5 : 2.5;
+  const trailingStop = roundPrice(Math.max(price * 0.78, highest22 - atr * atrMult), chart.currency);
+
   const riskPerShare = Math.max(atr * 0.8, entryMid - stopLoss);
   const targetMultiplier = signal === 'STRONG_BUY' ? 2.4 : signal === 'BUY' ? 2.1 : 1.7;
-  const rawTarget = Math.max(
-    resistance20 * 1.02,
-    entryMid + riskPerShare * targetMultiplier
-  );
+  const rawTarget = Math.max(resistance20 * 1.02, entryMid + riskPerShare * targetMultiplier);
   const targetPrice = roundPrice(rawTarget, chart.currency);
 
   const upsidePercent = price > 0 ? Number((((targetPrice - price) / price) * 100).toFixed(1)) : 0;
   const downsidePercent = price > 0 ? Number((((stopLoss - price) / price) * 100).toFixed(1)) : 0;
-  const riskReward = riskPerShare > 0
-    ? Number(((targetPrice - entryMid) / riskPerShare).toFixed(1))
-    : 1.5;
+  const riskReward = riskPerShare > 0 ? Number(((targetPrice - entryMid) / riskPerShare).toFixed(1)) : 1.5;
+
+  const hybridPlan = {
+    corePct: 50,
+    swingPct: 50,
+    coreStatus: inBullRegime ? 'HOLD_CORE' : 'CASH_WAIT',
+    coreAction: inBullRegime
+      ? `ถือยาวตราบที่ยืนเหนือ EMA 200 (${formatCurrency(ema200, chart.currency)})`
+      : `ชะลอถือเงินสด รอกลับมายืนเหนือ EMA 200 (${formatCurrency(ema200, chart.currency)})`,
+    swingAction: inBullRegime
+      ? `ทยอยซื้อโซน ${formatCurrency(entryLow, chart.currency)}–${formatCurrency(entryHigh, chart.currency)} · เลื่อน Trailing Stop ที่ ${formatCurrency(trailingStop, chart.currency)}`
+      : `รอรับลึกโซนแนวรับพร้อมแท่งเทียนกลับตัว · ตัดขาดทุนเคร่งครัดที่ ${formatCurrency(stopLoss, chart.currency)}`,
+  };
 
   // --- Human-readable Thai Reasoning ---
   const reasons = [];
   const risks = [];
 
-  if (price > ema20 && ema20 > ema50) {
+  if (inBullRegime && price > ema20 && ema20 > ema50) {
     reasons.push(
-      `โครงสร้างราคาเป็นขาขึ้นชัดเจน ราคาปัจจุบัน (${formatCurrency(price, chart.currency)}) ยืนเหนือทั้งเส้น EMA 20 (${formatCurrency(ema20, chart.currency)}) และ EMA 50 (${formatCurrency(ema50, chart.currency)})`
+      `อยู่ในเทรนด์ขาขึ้นใหญ่ ราคา (${formatCurrency(price, chart.currency)}) ยืนเหนือ EMA 200 (${formatCurrency(ema200, chart.currency)}), EMA 50 และ EMA 20 ครบทุกเส้น`
     );
-  } else if (price > ema20) {
+  } else if (inBullRegime) {
     reasons.push(
-      `ราคากลับมายืนเหนือเส้นค่าเฉลี่ยระยะสั้น EMA 20 (${formatCurrency(ema20, chart.currency)}) เริ่มส่งสัญญาณฟื้นตัว`
-    );
-  } else if (rsi14 < 38) {
-    reasons.push(
-      `ราคาลงมาใกล้โซนแนวรับระยะสั้น (${formatCurrency(support20, chart.currency)}) พร้อม RSI อยู่ในเขตขายมากเกินไป (${rsi14.toFixed(1)}) มีลุ้นรีบาวด์ทางเทคนิค`
+      `เทรนด์หลักยังเป็นขาขึ้นใหญ่ (เหนือ EMA 200 ที่ ${formatCurrency(ema200, chart.currency)}) เหมาะทยอยรับเมื่อย่อตัวและใช้ ATR Trailing Stop ล็อกกำไรที่ ${formatCurrency(trailingStop, chart.currency)}`
     );
   } else {
     risks.push(
-      `ราคายังเคลื่อนไหวต่ำกว่าเส้น EMA 20 (${formatCurrency(ema20, chart.currency)}) แนะนำทยอยสะสมใกล้แนวรับหรือรอสัญญาณกลับตัว`
+      `ราคาต่ำกว่า EMA 200 (${formatCurrency(ema200, chart.currency)}) อยู่ในโหมดขาลงใหญ่ ระบบกรองปิดสัญญาณซื้อทั่วไปเพื่อกันรับมีด`
     );
   }
 
-  if (rsi14 >= 42 && rsi14 <= 66) {
+  if (latestCandlePat && latestCandlePat.type === 'BUY') {
     reasons.push(
-      `โมเมนตัมสมดุล RSI(14) อยู่ที่ ${rsi14.toFixed(1)} ยังมีพื้นที่ปรับขึ้นต่อโดยยังไม่เข้าเขตซื้อมากเกินไป (Overbought)`
+      `พบแท่งเทียนกลับตัวขึ้น ${latestCandlePat.nameTh}${volumeRatio >= 1.05 ? ` พร้อมวอลุ่มยืนยัน ${volumeRatio.toFixed(2)}x` : ''}`
     );
-  } else if (rsi14 > 70) {
-    risks.push(
-      `RSI(14) สูงถึง ${rsi14.toFixed(1)} เข้าเขต Overbought ระวังแรงขายทำกำไรระยะสั้น แนะนำรอย่อตัวในโซน ${formatCurrency(entryLow, chart.currency)}–${formatCurrency(entryHigh, chart.currency)}`
-    );
+  } else if (latestCandlePat && latestCandlePat.type === 'SELL' && (!inBullRegime || rsi14 > 75)) {
+    risks.push(`พบแท่งเทียนแรงขาย ${latestCandlePat.nameTh} ระวังการย่อตัวระยะสั้น`);
+  }
+
+  if (rsi14 >= 42 && rsi14 <= 68) {
+    reasons.push(`โมเมนตัมสมดุล RSI(14) อยู่ที่ ${rsi14.toFixed(1)} ยังมีพื้นที่ปรับขึ้นต่อโดยไม่ Overbought`);
+  } else if (rsi14 < 35) {
+    reasons.push(`RSI(14) ลงมาเขต Oversold (${rsi14.toFixed(1)}) มีโอกาสเกิดแรงซื้อรีบาวด์ระยะสั้น`);
+  } else if (rsi14 > 76) {
+    risks.push(`RSI(14) สูงถึง ${rsi14.toFixed(1)} เข้าเขต Overbought พิจารณาแบ่งขายทำกำไรส่วน Swing`);
   }
 
   if (macdVal > signalVal && histVal >= prevHistVal) {
-    reasons.push('สัญญาณ MACD อยู่เหนือเส้น Signal และ Histogram ขยายตัว สะท้อนแรงซื้อหนุนต่อเนื่อง');
-  } else if (macdVal > signalVal) {
-    reasons.push('MACD ยังคงยืนเหนือเส้น Signal รักษาภาพรวมโมเมนตัมเชิงบวก');
-  } else {
+    reasons.push('MACD อยู่เหนือเส้น Signal และ Histogram ขยายตัว สะท้อนแรงซื้อหนุนต่อเนื่อง');
+  } else if (macdVal <= signalVal) {
     risks.push('MACD ยังอยู่ใต้เส้น Signal แรงส่งระยะสั้นยังต้องรอการยืนยัน');
   }
 
-  if (volumeRatio >= 1.2 && chart.changePercent >= 0) {
-    reasons.push(`ปริมาณการซื้อขายหนาแน่นกว่าค่าเฉลี่ย 20 วัน ${volumeRatio.toFixed(2)} เท่า สนับสนุนทิศทางขาขึ้น`);
+  if (volumeRatio >= 1.15 && chart.changePercent >= 0) {
+    reasons.push(`วอลุ่มหนาแน่นกว่าค่าเฉลี่ย 20 วัน ${volumeRatio.toFixed(2)} เท่า สนับสนุนแรงซื้อ`);
   } else if (volumeRatio >= 1.3 && chart.changePercent < 0) {
-    risks.push(`มีแรงขายพร้อมวอลุ่มสูงกว่าค่าเฉลี่ย ${volumeRatio.toFixed(2)} เท่า ควรตั้งจุดตัดขาดทุนที่ ${formatCurrency(stopLoss, chart.currency)} อย่างเคร่งครัด`);
+    risks.push(`มีแรงขายพร้อมวอลุ่มสูง ${volumeRatio.toFixed(2)} เท่า ควรคุมความเสี่ยงที่ ${formatCurrency(stopLoss, chart.currency)}`);
   }
 
   if (positiveNews.length > negativeNews.length && positiveNews.length > 0) {
-    reasons.push(
-      `กระแสข่าวล่าสุดเป็นบวก (${positiveNews.length}/${news.length} ข่าว) เช่น “${positiveNews[0].title.slice(0, 88)}”`
-    );
+    reasons.push(`กระแสข่าวล่าสุดเป็นบวก (${positiveNews.length}/${news.length} ข่าว) เช่น “${positiveNews[0].title.slice(0, 88)}”`);
   } else if (negativeNews.length > positiveNews.length && negativeNews.length > 0) {
-    risks.push(
-      `มีข่าวเชิงลบกดดันระยะสั้น (${negativeNews.length}/${news.length} ข่าว) เช่น “${negativeNews[0].title.slice(0, 88)}”`
-    );
-  } else if (news.length > 0) {
-    reasons.push(`กระแสข่าวล่าสุดอยู่ในระดับทรงตัว ไม่พบปัจจัยลบเฉพาะตัวที่รุนแรง (ติดตามข่าวล่าสุด ${news.length} รายการ)`);
+    risks.push(`มีข่าวเชิงลบกดดัน (${negativeNews.length}/${news.length} ข่าว) เช่น “${negativeNews[0].title.slice(0, 88)}”`);
   }
 
   if (risks.length === 0) {
-    risks.push(
-      `ควรบริหารความเสี่ยงด้วยการแบ่งไม้เข้าซื้อในโซน ${formatCurrency(entryLow, chart.currency)}–${formatCurrency(entryHigh, chart.currency)} และวางจุดตัดขาดทุนที่ ${formatCurrency(stopLoss, chart.currency)}`
-    );
+    risks.push(`ใช้ ATR Trailing Stop (${formatCurrency(trailingStop, chart.currency)}) ล็อกกำไรแทนการขายเร็วเกินไป`);
   }
 
-  const headlineReason = reasons[0] || `วิเคราะห์จากราคาและแนวโน้มล่าสุดรอบ 20 วัน (${momentum20d >= 0 ? '+' : ''}${momentum20d.toFixed(1)}%)`;
+  const headlineReason = reasons[0] || `${regimeLabelTh} · โมเมนตัม 20 วัน ${momentum20d >= 0 ? '+' : ''}${momentum20d.toFixed(1)}%`;
 
   const result = {
     symbol: chart.symbol,
@@ -400,6 +463,8 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
     volume: chart.volume,
     updatedAt: Date.now(),
 
+    regime,
+    regimeLabelTh,
     score: totalScore,
     scoreBreakdown: {
       trend: trendScore,
@@ -418,14 +483,17 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
       entryHigh,
       targetPrice,
       stopLoss,
+      trailingStop,
       upsidePercent,
       downsidePercent,
       riskReward,
     },
+    hybridPlan,
 
     technicals: {
       ema20: Number(ema20.toFixed(2)),
       ema50: Number(ema50.toFixed(2)),
+      ema200: Number(ema200.toFixed(2)),
       rsi14: Number(rsi14.toFixed(1)),
       macd: Number(macdVal.toFixed(3)),
       macdSignal: Number(signalVal.toFixed(3)),
@@ -435,6 +503,7 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
       resistance20: Number(resistance20.toFixed(2)),
       volumeRatio: Number(volumeRatio.toFixed(2)),
       momentum20d: Number(momentum20d.toFixed(2)),
+      latestPattern: latestCandlePat ? latestCandlePat.nameTh : null,
       bollinger,
     },
 
@@ -451,7 +520,7 @@ async function analyzeStock(symbol, { includeAi = false } = {}) {
   try {
     db.recordAnalysisSnapshot(result);
   } catch {
-    // Non-fatal history write failure
+    // Non-fatal
   }
 
   if (includeAi) {
@@ -898,23 +967,46 @@ function detectCandlestickPattern(candles, idx) {
 }
 
 /**
- * Generates actionable BUY / SELL points on the chart by fusing:
+ * Generates actionable BUY / SELL points on the chart (v3 Quant-Validated) by fusing:
  * 1) Real timestamped news headlines & sentiment
- * 2) Japanese Candlestick patterns (Engulfing, Hammer, Shooting Star, Morning/Evening Star, Marubozu)
- * 3) Auto Trendline breakouts / bounces + EMA20 / RSI confirmations
+ * 2) Macro EMA 200 Regime Filter (suppresses bull-trap red-candle sells & bear-market knife-catching)
+ * 3) Volume-confirmed Candlestick patterns + Auto Trendline breakouts + Chandelier ATR Trailing Stop
  */
-function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'USD', precomputedTrendlines = null) {
+function generateChartBuySellSignals(
+  candles = [],
+  newsItems = [],
+  currency = 'USD',
+  precomputedTrendlines = null,
+  macroEma200 = null
+) {
   if (!candles.length) return [];
 
   const trendlines = precomputedTrendlines || computeTrendlines(candles);
   const closes = candles.map((c) => c.close);
+  const volumes = candles.map((c) => c.volume || 0);
   const ema20Arr = calcEMA(closes, Math.min(20, Math.max(5, Math.floor(candles.length / 3))));
+  const ema50Arr = calcEMA(closes, Math.min(50, Math.max(12, Math.floor(candles.length / 2))));
+  const ema200Arr = calcEMA(closes, 200);
   const rsiArr = calcRSI(closes, 14);
+  const atrArr = calcATRSeries(candles, 14);
   const { histogram: macdHist } = calcMACD(closes);
 
   const firstTimeMs = candles[0].time * 1000;
   const lastIdx = candles.length - 1;
   const signalsByBar = new Map();
+
+  function avgVol(idx) {
+    const start = Math.max(0, idx - 20);
+    const slice = volumes.slice(start, idx);
+    if (!slice.length) return volumes[idx] || 1;
+    return slice.reduce((a, b) => a + b, 0) / slice.length;
+  }
+
+  function isBullAt(idx) {
+    const ref200 = ema200Arr[idx] ?? macroEma200 ?? ema50Arr[idx];
+    if (ref200 == null) return true;
+    return candles[idx].close >= ref200;
+  }
 
   function findBarIndexForTimestamp(tsMs) {
     if (!Number.isFinite(tsMs)) return lastIdx;
@@ -933,7 +1025,7 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     return bestIdx;
   }
 
-  // 1. Real News Signals (enriched with Candlestick Pattern & Trendline confirmation!)
+  // 1. Real News Signals (enriched with Candlestick Pattern & Volume confirmation)
   const barNewsBuckets = new Map();
   for (const item of newsItems || []) {
     if (!item || item.sentiment === 'neutral' || Math.abs(item.sentimentScore || 0) < 0.2) continue;
@@ -953,6 +1045,7 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     const isBuy = netScore > 0;
     const candlePat = detectCandlestickPattern(candles, idx);
     const candleAligned = candlePat && candlePat.type === (isBuy ? 'BUY' : 'SELL');
+    const volRatio = avgVol(idx) > 0 ? bar.volume / avgVol(idx) : 1;
 
     const ema20 = ema20Arr[idx];
     const rsi = rsiArr[idx];
@@ -964,9 +1057,10 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     const confidence = candleAligned ? 'สูงมาก' : techAligned ? 'สูง' : 'ปานกลาง';
 
     const candleNote = candleAligned ? ` + แท่งเทียน ${candlePat.nameTh}` : '';
+    const volNote = volRatio >= 1.15 ? ` · วอลุ่ม ${volRatio.toFixed(1)}x` : '';
     const reason = isBuy
-      ? `ข่าวบวกจริง (${bucket.length} ข่าว)${candleNote} สนับสนุนจุดเข้าซื้อที่ ${formatCurrency(bar.close, currency)}`
-      : `ข่าวลบจริง (${bucket.length} ข่าว)${candleNote} กดดันราคาที่ ${formatCurrency(bar.close, currency)}`;
+      ? `ข่าวบวกจริง (${bucket.length} ข่าว)${candleNote}${volNote} สนับสนุนจุดเข้าซื้อที่ ${formatCurrency(bar.close, currency)}`
+      : `ข่าวลบจริง (${bucket.length} ข่าว)${candleNote}${volNote} กดดันราคาที่ ${formatCurrency(bar.close, currency)}`;
 
     signalsByBar.set(idx, {
       time: bar.time,
@@ -986,21 +1080,34 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     });
   }
 
-  // 2. Candlestick Pattern + Trendline Breakout/Bounce Buy & Sell Signals across chart
+  // 2. Regime-Filtered Candlestick + Volume + Trendline + Chandelier ATR Trailing Stop Signals
   let lastSignalIdx = -10;
   let lastSignalType = null;
 
-  for (let i = 10; i < candles.length; i += 1) {
+  for (let i = 14; i < candles.length; i += 1) {
     if (signalsByBar.has(i) || i - lastSignalIdx < 6) continue;
     const bar = candles[i];
     const prev = candles[i - 1];
     const ema = ema20Arr[i];
     const prevEma = ema20Arr[i - 1];
     const rsi = rsiArr[i];
+    const atr = atrArr[i];
     const hist = macdHist[i];
     const pat = detectCandlestickPattern(candles, i);
+    const bullRegime = isBullAt(i);
+    const volRatio = avgVol(i) > 0 ? bar.volume / avgVol(i) : 1;
+    const volConfirmed = volRatio >= 1.05;
 
-    // Trendline breakout / bounce check
+    // Chandelier ATR Trailing Stop level at bar i
+    let highest22 = -Infinity;
+    for (let j = Math.max(0, i - 21); j <= i - 1; j += 1) {
+      if (candles[j].high > highest22) highest22 = candles[j].high;
+    }
+    const atrMult = bullRegime ? 3.5 : 2.5;
+    const atrStop = atr != null ? highest22 - atr * atrMult : null;
+    const brokeAtrStop = atrStop != null && prev.close >= atrStop && bar.close < atrStop && bar.close < bar.open;
+
+    // Trendline breakout / breakdown check
     const resVal = trendlines.resistance && i >= trendlines.resistance.startIdx ? trendlines.resistance.valueAt(i) : null;
     const prevResVal = trendlines.resistance && i - 1 >= trendlines.resistance.startIdx ? trendlines.resistance.valueAt(i - 1) : null;
     const supVal = trendlines.support && i >= trendlines.support.startIdx ? trendlines.support.valueAt(i) : null;
@@ -1010,59 +1117,38 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
     const bouncedSup = supVal != null && bar.low <= supVal * 1.012 && bar.close > supVal * 1.004 && bar.close > bar.open;
     const brokeSupDown = supVal != null && prevSupVal != null && prev.close >= prevSupVal && bar.close < supVal * 0.997 && bar.close < bar.open;
 
-    // Priority A: Strong Candlestick Pattern (or Candlestick + Trendline)
-    if (pat && pat.type === 'BUY' && lastSignalType !== 'BUY' && (rsi == null || rsi < 68)) {
-      const tlNote = brokeResUp
-        ? ' พร้อมทะลุเทรนไลน์แนวต้าน'
-        : bouncedSup
-          ? ' เด้งรับบนเทรนไลน์แนวรับ'
-          : '';
-      signalsByBar.set(i, {
-        time: bar.time,
-        type: 'BUY',
-        source: brokeResUp || bouncedSup ? 'CANDLE+TREND' : 'CANDLE',
-        confidence: brokeResUp || bouncedSup || pat.strength >= 3 ? 'สูง' : 'ปานกลาง',
-        price: Number(bar.close.toFixed(2)),
-        label: 'BUY แท่งเทียน',
-        pattern: pat.nameTh,
-        headline: null,
-        newsUrl: null,
-        newsSource: pat.nameEn,
-        publishedAt: bar.time * 1000,
-        sentimentScore: 0,
-        newsCount: 0,
-        reason: `เกิดแท่งเทียน ${pat.nameTh}${tlNote} ที่ ${formatCurrency(bar.close, currency)}`,
-      });
-      lastSignalIdx = i;
-      lastSignalType = 'BUY';
-      continue;
+    // --- BUY SIGNALS (Regime-Filtered: Bull Regime OR Deep Oversold Reversal) ---
+    const allowBuyHere = bullRegime || (rsi != null && rsi < 35 && pat && pat.type === 'BUY' && pat.strength >= 2);
+
+    if (allowBuyHere && pat && pat.type === 'BUY' && lastSignalType !== 'BUY' && (rsi == null || rsi < 70)) {
+      // In bull regime prefer volume confirmation or strong pattern / trendline alignment
+      if (volConfirmed || brokeResUp || bouncedSup || pat.strength >= 3) {
+        const tlNote = brokeResUp ? ' + ทะลุเทรนไลน์แนวต้าน' : bouncedSup ? ' + เด้งเทรนไลน์แนวรับ' : '';
+        const volNote = volRatio >= 1.1 ? ` · วอลุ่มยืนยัน ${volRatio.toFixed(1)}x` : '';
+        const regimeTag = bullRegime ? ' (เทรนด์ขาขึ้นใหญ่)' : ' (Oversold รีบาวด์)';
+        signalsByBar.set(i, {
+          time: bar.time,
+          type: 'BUY',
+          source: brokeResUp || bouncedSup ? 'CANDLE+TREND' : 'CANDLE',
+          confidence: volConfirmed || brokeResUp || bouncedSup ? 'สูง' : 'ปานกลาง',
+          price: Number(bar.close.toFixed(2)),
+          label: 'BUY แท่งเทียน',
+          pattern: pat.nameTh,
+          headline: null,
+          newsUrl: null,
+          newsSource: pat.nameEn,
+          publishedAt: bar.time * 1000,
+          sentimentScore: 0,
+          newsCount: 0,
+          reason: `เกิด ${pat.nameTh}${tlNote}${volNote}${regimeTag} ที่ ${formatCurrency(bar.close, currency)}`,
+        });
+        lastSignalIdx = i;
+        lastSignalType = 'BUY';
+        continue;
+      }
     }
 
-    if (pat && pat.type === 'SELL' && lastSignalType !== 'SELL' && (rsi == null || rsi > 34)) {
-      const tlNote = brokeSupDown ? ' พร้อมหลุดเทรนไลน์แนวรับ' : '';
-      signalsByBar.set(i, {
-        time: bar.time,
-        type: 'SELL',
-        source: brokeSupDown ? 'CANDLE+TREND' : 'CANDLE',
-        confidence: brokeSupDown || pat.strength >= 3 ? 'สูง' : 'ปานกลาง',
-        price: Number(bar.close.toFixed(2)),
-        label: 'SELL แท่งเทียน',
-        pattern: pat.nameTh,
-        headline: null,
-        newsUrl: null,
-        newsSource: pat.nameEn,
-        publishedAt: bar.time * 1000,
-        sentimentScore: 0,
-        newsCount: 0,
-        reason: `เกิดแท่งเทียน ${pat.nameTh}${tlNote} ที่ ${formatCurrency(bar.close, currency)}`,
-      });
-      lastSignalIdx = i;
-      lastSignalType = 'SELL';
-      continue;
-    }
-
-    // Priority B: Pure Trendline Breakout / Breakdown
-    if (brokeResUp && lastSignalType !== 'BUY') {
+    if (bullRegime && brokeResUp && lastSignalType !== 'BUY') {
       signalsByBar.set(i, {
         time: bar.time,
         type: 'BUY',
@@ -1077,13 +1163,38 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: `ราคาทะลุเส้นเทรนไลน์แนวต้านขึ้นมายืนที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `ทะลุเส้นเทรนไลน์แนวต้านในขาขึ้นใหญ่ที่ ${formatCurrency(bar.close, currency)}`,
       });
       lastSignalIdx = i;
       lastSignalType = 'BUY';
       continue;
     }
 
+    // --- SELL SIGNALS (Anti-Bull-Trap: Do NOT exit whole position on single red candle in uptrend!) ---
+    // 1. ATR Chandelier Trailing Stop Breach (best risk-adjusted exit)
+    if (brokeAtrStop && lastSignalType !== 'SELL') {
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'SELL',
+        source: 'ATR_STOP',
+        confidence: 'สูง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'SELL Trailing',
+        pattern: `ATR Trailing Stop (${atrMult}x)`,
+        headline: null,
+        newsUrl: null,
+        newsSource: 'ATR Stop',
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: `ราคาหลุดเส้น ATR Trailing Stop (${formatCurrency(atrStop, currency)}) แนะนำล็อกกำไร/ลดความเสี่ยง`,
+      });
+      lastSignalIdx = i;
+      lastSignalType = 'SELL';
+      continue;
+    }
+
+    // 2. Trendline Breakdown
     if (brokeSupDown && lastSignalType !== 'SELL') {
       signalsByBar.set(i, {
         time: bar.time,
@@ -1099,18 +1210,46 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: `ราคาหลุดเส้นเทรนไลน์แนวรับลงมาที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `หลุดเส้นเทรนไลน์แนวรับลงมาที่ ${formatCurrency(bar.close, currency)}`,
       });
       lastSignalIdx = i;
       lastSignalType = 'SELL';
       continue;
     }
 
-    // Priority C: EMA20 / RSI Swing fallback
+    // 3. Bearish Candlestick: ONLY trigger in Bear Regime OR Overbought Blow-off (RSI > 75 -> Take Profit Swing)
+    if (pat && pat.type === 'SELL' && lastSignalType !== 'SELL') {
+      const isBlowoffTop = bullRegime && rsi != null && rsi >= 75;
+      if (!bullRegime || isBlowoffTop) {
+        signalsByBar.set(i, {
+          time: bar.time,
+          type: 'SELL',
+          source: 'CANDLE',
+          confidence: isBlowoffTop ? 'สูง' : 'ปานกลาง',
+          price: Number(bar.close.toFixed(2)),
+          label: isBlowoffTop ? 'SELL แบ่งขาย' : 'SELL แท่งเทียน',
+          pattern: pat.nameTh,
+          headline: null,
+          newsUrl: null,
+          newsSource: pat.nameEn,
+          publishedAt: bar.time * 1000,
+          sentimentScore: 0,
+          newsCount: 0,
+          reason: isBlowoffTop
+            ? `เกิด ${pat.nameTh} ขณะ RSI สูง (${rsi.toFixed(1)}) เหมาะแบ่งขายทำกำไรส่วน Swing (ถือ Core ต่อ)`
+            : `เกิด ${pat.nameTh} ในเทรนด์ขาลงใหญ่ (< EMA 200) ที่ ${formatCurrency(bar.close, currency)}`,
+        });
+        lastSignalIdx = i;
+        lastSignalType = 'SELL';
+        continue;
+      }
+    }
+
+    // 4. EMA20 Reclaim in Bull Regime / EMA20 Breakdown in Bear Regime
     const bullishReclaim =
-      ema != null && prevEma != null && prev.close < prevEma && bar.close > ema && bar.close > bar.open && (rsi == null || rsi < 66);
+      bullRegime && ema != null && prevEma != null && prev.close < prevEma && bar.close > ema && bar.close > bar.open && (rsi == null || rsi < 66);
     const bearishBreak =
-      ema != null && prevEma != null && prev.close > prevEma && bar.close < ema && bar.close < bar.open && (hist == null || hist < 0);
+      !bullRegime && ema != null && prevEma != null && prev.close > prevEma && bar.close < ema && bar.close < bar.open && (hist == null || hist < 0);
 
     if (bullishReclaim && lastSignalType !== 'BUY') {
       signalsByBar.set(i, {
@@ -1127,7 +1266,7 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: `แท่งเทียนปิดตัดกลับขึ้นเหนือ EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `ตัดกลับยืนเหนือ EMA 20 ในขาขึ้นใหญ่ที่ ${formatCurrency(bar.close, currency)}`,
       });
       lastSignalIdx = i;
       lastSignalType = 'BUY';
@@ -1146,7 +1285,7 @@ function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'U
         publishedAt: bar.time * 1000,
         sentimentScore: 0,
         newsCount: 0,
-        reason: `แท่งเทียนปิดหลุดต่ำกว่า EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
+        reason: `ปิดหลุด EMA 20 ในขาลงใหญ่ที่ ${formatCurrency(bar.close, currency)}`,
       });
       lastSignalIdx = i;
       lastSignalType = 'SELL';
@@ -1171,6 +1310,10 @@ function serializeTrendlines(tl) {
 }
 
 module.exports = {
+  calcEMA,
+  calcRSI,
+  calcATRSeries,
+  calcMACD,
   computeIndicatorSeries,
   computeTrendlines,
   serializeTrendlines,

@@ -11,6 +11,7 @@ class StockChartController {
     this.showLevels = true;
     this.showSignals = true;
     this.showTrendlines = true;
+    this.showTrailingStop = true;
     this.theme = 'dark';
     this.lastChartData = null;
     this.lastTradePlan = null;
@@ -80,7 +81,7 @@ class StockChartController {
 
     this.ema20Series = this.mainChart.addLineSeries({
       color: '#3b82f6',
-      lineWidth: 1.6,
+      lineWidth: 1.5,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
@@ -88,10 +89,28 @@ class StockChartController {
 
     this.ema50Series = this.mainChart.addLineSeries({
       color: '#eab308',
-      lineWidth: 1.6,
+      lineWidth: 1.5,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
+    });
+
+    this.ema200Series = this.mainChart.addLineSeries({
+      color: 'rgba(226, 232, 240, 0.55)',
+      lineWidth: 1.8,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+
+    this.trailingStopSeries = this.mainChart.addLineSeries({
+      color: 'rgba(245, 158, 11, 0.85)',
+      lineWidth: 1.4,
+      lineStyle: LWC.LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+      visible: this.showTrailingStop,
     });
 
     this.bbUpperSeries = this.mainChart.addLineSeries({
@@ -310,6 +329,12 @@ class StockChartController {
     this.showEma = visible;
     this.ema20Series.applyOptions({ visible });
     this.ema50Series.applyOptions({ visible });
+    this.ema200Series?.applyOptions({ visible });
+  }
+
+  setShowTrailingStop(visible) {
+    this.showTrailingStop = visible;
+    this.trailingStopSeries?.applyOptions({ visible });
   }
 
   setShowBollinger(visible) {
@@ -449,8 +474,13 @@ class StockChartController {
     const ind = chartData.indicators || {};
     this.ema20Series.setData(ind.ema20 || []);
     this.ema50Series.setData(ind.ema50 || []);
+    this.ema200Series?.setData(ind.ema200 || []);
     this.ema20Series.applyOptions({ visible: this.showEma });
     this.ema50Series.applyOptions({ visible: this.showEma });
+    this.ema200Series?.applyOptions({ visible: this.showEma });
+
+    this.trailingStopSeries?.setData(ind.chandelierStop || []);
+    this.trailingStopSeries?.applyOptions({ visible: this.showTrailingStop });
 
     this.bbUpperSeries.setData(ind.bbUpper || []);
     this.bbLowerSeries.setData(ind.bbLower || []);

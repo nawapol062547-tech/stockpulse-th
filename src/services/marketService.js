@@ -13,6 +13,11 @@ const RANGE_DEFAULTS = {
   '3mo': '1d',
   '6mo': '1d',
   '1y': '1d',
+  '2y': '1d',
+  '3y': '1d',
+  '5y': '1d',
+  '10y': '1d',
+  '20y': '1d',
 };
 
 const inFlight = new Map();

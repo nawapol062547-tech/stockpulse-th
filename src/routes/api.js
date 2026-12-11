@@ -14,6 +14,7 @@ const {
 } = require('../services/marketService');
 const { fetchMarketNews, fetchSymbolNews } = require('../services/newsService');
 const {
+  calcEMA,
   computeIndicatorSeries,
   computeTrendlines,
   serializeTrendlines,
@@ -21,6 +22,7 @@ const {
   analyzeStock,
   getDailyRecommendations,
 } = require('../services/analysisService');
+const { runSymbolBacktest } = require('../services/backtestService');
 
 const router = express.Router();
 
@@ -39,9 +41,21 @@ const API_ENDPOINTS = [
   },
   {
     method: 'GET',
-    path: '/api/chart/PTT.BK?range=3mo',
-    title: 'กราฟแท่งเทียน + EMA + Bollinger + RSI + MACD',
-    description: 'ข้อมูล OHLCV พร้อมอนุกรมเวลาอินดิเคเตอร์ครบชุด รองรับ 1d, 5d, 1mo, 3mo, 6mo, 1y',
+    path: '/api/chart/NVDA?range=3mo',
+    title: 'กราฟแท่งเทียน + EMA 20/50/200 + ATR Trailing Stop + เทรนไลน์',
+    description: 'ข้อมูล OHLCV พร้อมอินดิเคเตอร์ครบชุด เทรนไลน์ และสัญญาณ Buy/Sell รองรับ 1d, 5d, 1mo, 3mo, 6mo, 1y',
+  },
+  {
+    method: 'GET',
+    path: '/api/signals/NVDA?range=3mo',
+    title: 'จุด Buy / Sell (ข่าวจริง + แท่งเทียน + เทรนไลน์ + ATR Stop)',
+    description: 'คำนวณสัญญาณเข้าซื้อ/แบ่งขายที่ผ่านตัวกรอง EMA 200 และยืนยันด้วยวอลุ่มพร้อมเหตุผลและลิงก์ข่าวจริง',
+  },
+  {
+    method: 'GET',
+    path: '/api/backtest/NVDA?years=5',
+    title: 'ทดสอบกลยุทธ์ย้อนหลัง 1–20 ปี (Causal Backtest)',
+    description: 'เปรียบเทียบ Buy & Hold vs V2 (EMA200 + ATR Stop) vs V3 Hybrid (50/50) พร้อม CAGR, MaxDD, Sharpe และ Equity Curve',
   },
   {
     method: 'GET',
@@ -173,17 +187,51 @@ router.get('/quote/:symbol', async (req, res) => {
   }
 });
 
+async function getMacroEma200Series(symbol) {
+  try {
+    const refChart = await fetchChartData(symbol, '2y', '1d');
+    const closes = refChart.candles.map((c) => c.close);
+    const period = Math.min(200, Math.max(50, closes.length - 5));
+    const arr = calcEMA(closes, period);
+    const map = new Map();
+    let latest = null;
+    for (let i = 0; i < refChart.candles.length; i += 1) {
+      if (arr[i] != null) {
+        const val = Number(arr[i].toFixed(4));
+        map.set(refChart.candles[i].time, val);
+        latest = val;
+      }
+    }
+    return { map, latest };
+  } catch {
+    return { map: new Map(), latest: null };
+  }
+}
+
 router.get('/chart/:symbol', async (req, res) => {
   try {
     const range = String(req.query.range || '3mo');
     const interval = req.query.interval ? String(req.query.interval) : undefined;
-    const [chart, news] = await Promise.all([
+    const isDaily = !['1d', '5d'].includes(range);
+    const [chart, news, macro200] = await Promise.all([
       fetchChartData(req.params.symbol, range, interval),
       fetchSymbolNews(req.params.symbol, 14).catch(() => []),
+      isDaily ? getMacroEma200Series(req.params.symbol) : Promise.resolve({ map: new Map(), latest: null }),
     ]);
     const indicators = computeIndicatorSeries(chart.candles);
+
+    // Populate complete edge-to-edge EMA 200 on 1mo/3mo/6mo/1y charts from 2y reference series
+    if (isDaily && macro200.map.size > 0) {
+      const projected = chart.candles
+        .filter((c) => macro200.map.has(c.time))
+        .map((c) => ({ time: c.time, value: macro200.map.get(c.time) }));
+      if (projected.length > indicators.ema200.length) {
+        indicators.ema200 = projected;
+      }
+    }
+
     const trendlines = computeTrendlines(chart.candles);
-    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines, macro200.latest);
     res.json({
       ok: true,
       data: {
@@ -201,16 +249,18 @@ router.get('/chart/:symbol', async (req, res) => {
 router.get('/signals/:symbol', async (req, res) => {
   try {
     const range = String(req.query.range || '3mo');
-    const [chart, news] = await Promise.all([
+    const [chart, news, macro200] = await Promise.all([
       fetchChartData(req.params.symbol, range),
       fetchSymbolNews(req.params.symbol, 14).catch(() => []),
+      getMacroEma200Series(req.params.symbol),
     ]);
     const trendlines = computeTrendlines(chart.candles);
-    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency, trendlines, macro200.latest);
     res.json({
       ok: true,
       symbol: chart.symbol,
       range,
+      macroEma200: macro200.latest,
       count: signals.length,
       newsSignalsCount: signals.filter((s) => s.source.includes('NEWS')).length,
       candleSignalsCount: signals.filter((s) => s.source.includes('CANDLE')).length,
@@ -219,6 +269,16 @@ router.get('/signals/:symbol', async (req, res) => {
     });
   } catch (err) {
     res.status(404).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/backtest/:symbol', async (req, res) => {
+  try {
+    const years = Number(req.query.years) || 5;
+    const data = await runSymbolBacktest(req.params.symbol, years);
+    res.json({ ok: true, data });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
   }
 });
 

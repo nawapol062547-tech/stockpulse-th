@@ -151,7 +151,8 @@
             <div class="popover-wrap">
               <button type="button" class="ghost-pill" id="btn-indicators-menu">อินดิเคเตอร์ ▾</button>
               <div class="popover-menu hidden" id="indicators-popover">
-                <label class="pop-item"><input type="checkbox" id="toggle-ema" checked /> <span>EMA 20 / 50</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-ema" checked /> <span>EMA 20 / 50 / 200</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-trailing" checked /> <span>ATR Trailing Stop</span></label>
                 <label class="pop-item"><input type="checkbox" id="toggle-levels" checked /> <span>โซนซื้อ / เป้า / ตัดขาดทุน</span></label>
                 <label class="pop-item"><input type="checkbox" id="toggle-bb" /> <span>Bollinger Bands</span></label>
                 <label class="pop-item"><input type="checkbox" id="toggle-rsi" /> <span>กราฟ RSI (14)</span></label>
@@ -187,7 +188,7 @@
 
       <!-- Visual-First Buy Decision Card -->
       <article class="surface decision-card" id="analysis-panel">
-        <!-- Top Visual Verdict Row: Score Ring + Signal + Quick Action Buttons -->
+        <!-- Top Visual Verdict Row: Score Ring + Signal + Regime + Quick Action Buttons -->
         <div class="verdict-top">
           <div class="verdict-left">
             <div class="score-ring" id="score-ring" aria-label="คะแนนวิเคราะห์">
@@ -200,6 +201,7 @@
             <div>
               <div class="verdict-badge-row">
                 <span class="signal-pill" id="active-signal-badge">—</span>
+                <span class="regime-pill" id="active-regime-badge">—</span>
                 <span class="rr-chip num" id="plan-rr">R:R —</span>
               </div>
               <p class="verdict-summary" id="analysis-headline">กำลังวิเคราะห์สัญญาณ...</p>
@@ -216,7 +218,7 @@
         <div class="price-map">
           <div class="price-map-cols">
             <div class="pm-col">
-              <span class="pm-label">จุดตัดขาดทุน</span>
+              <span class="pm-label">ตัดขาดทุน / Trailing Stop</span>
               <strong class="pm-val num negative" id="plan-stop-loss">—</strong>
               <span class="pm-sub num" id="plan-downside">—</span>
             </div>
@@ -236,21 +238,63 @@
             <div class="vt-zone-buy" id="vt-zone-buy" style="left:28%;width:18%;"></div>
             <div class="vt-marker-now" id="vt-marker-now" style="left:36%;" title="ราคาปัจจุบัน"></div>
           </div>
+
+          <!-- Compact Hybrid Core 50% + Swing 50% Strategy Strip -->
+          <div class="hybrid-strip">
+            <div class="hybrid-col">
+              <span class="hybrid-tag">Core 50%</span>
+              <span id="hybrid-core-text" class="hybrid-desc">—</span>
+            </div>
+            <div class="hybrid-col">
+              <span class="hybrid-tag">Swing 50%</span>
+              <span id="hybrid-swing-text" class="hybrid-desc">—</span>
+            </div>
+          </div>
         </div>
 
         <!-- Clean Tabbed Details -->
         <div class="detail-tabs" role="tablist">
-          <button type="button" class="dtab active" data-dtab="signals" id="dtab-signals">จุด Buy / Sell (ข่าว+แท่งเทียน) <span class="num muted-xs" id="signals-count"></span></button>
-          <button type="button" class="dtab" data-dtab="reasons" id="dtab-reasons">ทำไมถึงน่าซื้อ</button>
-          <button type="button" class="dtab" data-dtab="tech" id="dtab-tech">ตัวชี้วัดเทคนิค</button>
-          <button type="button" class="dtab" data-dtab="stocknews" id="dtab-stocknews">ข่าวหุ้นนี้ <span class="num muted-xs" id="stock-news-count"></span></button>
+          <button type="button" class="dtab active" data-dtab="signals" id="dtab-signals">จุด Buy / Sell <span class="num muted-xs" id="signals-count"></span></button>
+          <button type="button" class="dtab" data-dtab="backtest" id="dtab-backtest">ทดสอบย้อนหลัง</button>
+          <button type="button" class="dtab" data-dtab="reasons" id="dtab-reasons">เหตุผล</button>
+          <button type="button" class="dtab" data-dtab="tech" id="dtab-tech">เทคนิค</button>
+          <button type="button" class="dtab" data-dtab="stocknews" id="dtab-stocknews">ข่าว <span class="num muted-xs" id="stock-news-count"></span></button>
         </div>
 
-        <!-- Detail Pane 0: Real-News Buy / Sell Points Timeline -->
+        <!-- Detail Pane 0: Real-News + Candlestick + Trendline Buy / Sell Points -->
         <div class="detail-pane" id="dpane-signals">
           <div class="signals-list" id="chart-signals-list">
-            <div class="empty-msg">กำลังวิเคราะห์จุด Buy / Sell จากข่าวจริง...</div>
+            <div class="empty-msg">กำลังวิเคราะห์จุด Buy / Sell จากข่าวจริงและแท่งเทียน...</div>
           </div>
+        </div>
+
+        <!-- Detail Pane: Interactive On-Demand Backtest -->
+        <div class="detail-pane hidden" id="dpane-backtest">
+          <div class="bt-toolbar">
+            <div class="bt-years" id="bt-years-group">
+              <button type="button" class="tf-btn" data-years="1">1Y</button>
+              <button type="button" class="tf-btn" data-years="3">3Y</button>
+              <button type="button" class="tf-btn active" data-years="5">5Y</button>
+              <button type="button" class="tf-btn" data-years="10">10Y</button>
+              <button type="button" class="tf-btn" data-years="20">20Y</button>
+            </div>
+            <span class="muted-xs num" id="bt-meta">คลิกเพื่อทดสอบกลยุทธ์ย้อนหลัง (เงินต้น $10,000)</span>
+          </div>
+
+          <div class="bt-grid" id="bt-kpi-grid">
+            <div class="empty-msg">กำลังเตรียมการทดสอบย้อนหลัง...</div>
+          </div>
+
+          <div class="bt-canvas-wrap hidden" id="bt-canvas-wrap">
+            <div class="bt-legend">
+              <span><i class="bt-dot" style="background:#94a3b8"></i>Buy &amp; Hold</span>
+              <span><i class="bt-dot" style="background:#f59e0b"></i>V2 EMA200+ATR</span>
+              <span><i class="bt-dot" style="background:#10b981"></i>V3 Hybrid (แนะนำ)</span>
+            </div>
+            <canvas id="bt-equity-canvas" class="bt-canvas"></canvas>
+          </div>
+
+          <div class="bt-trades" id="bt-trades-list"></div>
         </div>
 
         <!-- Detail Pane 1: Concise Reasons + Optional AI Brief -->
@@ -275,7 +319,7 @@
               <div class="bar-track"><div class="bar-fill" id="bar-momentum"></div></div>
             </div>
             <div class="factor-row">
-              <div class="factor-top"><span>วอลุ่ม</span><span class="num" id="score-structure">0/20</span></div>
+              <div class="factor-top"><span>วอลุ่ม/แท่งเทียน</span><span class="num" id="score-structure">0/20</span></div>
               <div class="bar-track"><div class="bar-fill" id="bar-structure"></div></div>
             </div>
             <div class="factor-row">
@@ -285,12 +329,12 @@
           </div>
 
           <div class="tech-grid">
-            <div class="tech-item"><span>EMA 20</span><strong class="num" id="tech-ema20">—</strong></div>
-            <div class="tech-item"><span>EMA 50</span><strong class="num" id="tech-ema50">—</strong></div>
+            <div class="tech-item"><span>EMA 20 / 50</span><strong class="num" id="tech-ema20">—</strong></div>
+            <div class="tech-item"><span>EMA 200</span><strong class="num" id="tech-ema50">—</strong></div>
             <div class="tech-item"><span>RSI (14)</span><strong class="num" id="tech-rsi">—</strong></div>
             <div class="tech-item"><span>MACD</span><strong class="num" id="tech-macd">—</strong></div>
             <div class="tech-item"><span>Volume</span><strong class="num" id="tech-vol-ratio">—</strong></div>
-            <div class="tech-item"><span>แนวรับ / ต้าน</span><strong class="num" id="tech-sr">—</strong></div>
+            <div class="tech-item"><span>ATR Trailing</span><strong class="num" id="tech-sr">—</strong></div>
           </div>
         </div>
 

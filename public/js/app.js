@@ -16,6 +16,7 @@ const state = {
   lastPrices: {},
   endpoints: [],
   lastTestedEndpoint: '/api/recommendations?market=MAG7',
+  backtestYears: 5,
 };
 
 let chartCtrl = null;
@@ -278,6 +279,10 @@ async function selectStock(symbol, preloadedAnalysis = null) {
     console.error('Error loading stock details:', err);
   }
 
+  if (!document.getElementById('dpane-backtest').classList.contains('hidden')) {
+    loadBacktest(symbol, state.backtestYears || 5);
+  }
+
   connectLiveStream();
 }
 
@@ -342,6 +347,7 @@ function renderChartSignals(signals = [], currency = 'USD', trendlines = null) {
     'CANDLE+TREND': 'แท่งเทียน + เทรนไลน์',
     CANDLE: 'แท่งเทียน',
     TREND: 'เทรนไลน์',
+    ATR_STOP: 'ATR Trailing Stop',
     TECH: 'เทคนิค',
   };
 
@@ -426,13 +432,22 @@ function renderAnalysis(a) {
   const badge = document.getElementById('active-signal-badge');
   badge.textContent = a.signalLabelTh;
   badge.className = `signal-pill signal-${a.signal}`;
+
+  const regimeBadge = document.getElementById('active-regime-badge');
+  if (regimeBadge) {
+    regimeBadge.textContent = a.regimeLabelTh || (a.regime === 'BULL' ? 'ขาขึ้นใหญ่ > EMA200' : 'ขาลงใหญ่ < EMA200');
+    regimeBadge.className = `regime-pill regime-${a.regime || 'BULL'}`;
+  }
+
   document.getElementById('plan-rr').textContent = `R:R 1:${a.tradePlan.riskReward}`;
   document.getElementById('analysis-headline').textContent = a.headlineReason;
 
   // Visual Price Map
   const tp = a.tradePlan;
   document.getElementById('plan-stop-loss').textContent = formatPrice(tp.stopLoss, a.currency);
-  document.getElementById('plan-downside').textContent = `${tp.downsidePercent}%`;
+  document.getElementById('plan-downside').textContent = tp.trailingStop
+    ? `SL ${tp.downsidePercent}% · Trail ${formatPrice(tp.trailingStop, a.currency)}`
+    : `${tp.downsidePercent}%`;
   document.getElementById('plan-entry-zone').textContent = `${formatPrice(tp.entryLow, a.currency)} – ${formatPrice(tp.entryHigh, a.currency)}`;
   document.getElementById('plan-target-price').textContent = formatPrice(tp.targetPrice, a.currency);
   document.getElementById('plan-upside').textContent = `+${tp.upsidePercent}%`;
@@ -444,6 +459,12 @@ function renderAnalysis(a) {
         ? `ข่าวลบ (${a.newsSummary.negative}/${a.newsSummary.total})`
         : `ข่าวทรงตัว (${a.newsSummary.total})`;
   document.getElementById('plan-news-tone').textContent = toneText;
+
+  // Hybrid Core 50% + Swing 50% Plan
+  if (a.hybridPlan) {
+    document.getElementById('hybrid-core-text').textContent = a.hybridPlan.coreAction;
+    document.getElementById('hybrid-swing-text').textContent = a.hybridPlan.swingAction;
+  }
 
   // Compute positions along visual StopLoss → Target track
   const minVal = Math.min(tp.stopLoss, a.price) * 0.99;
@@ -460,7 +481,7 @@ function renderAnalysis(a) {
   // Concise Signal Points (Bullish + Risk together with clean color dots)
   const pointsHtml = [
     ...(a.reasons || []).slice(0, 3).map((r) => `<div class="signal-point"><span class="pt-dot bull"></span><span>${escapeHtml(r)}</span></div>`),
-    ...(a.risks || []).slice(0, 1).map((r) => `<div class="signal-point"><span class="pt-dot warn"></span><span>${escapeHtml(r)}</span></div>`),
+    ...(a.risks || []).slice(0, 2).map((r) => `<div class="signal-point"><span class="pt-dot warn"></span><span>${escapeHtml(r)}</span></div>`),
   ].join('');
   document.getElementById('reasons-list').innerHTML = pointsHtml || '<div class="empty-msg">ไม่มีข้อมูลสัญญาณ</div>';
 
@@ -476,12 +497,12 @@ function renderAnalysis(a) {
   document.getElementById('bar-news').style.width = `${(sb.news / 25) * 100}%`;
 
   const t = a.technicals;
-  document.getElementById('tech-ema20').textContent = formatPrice(t.ema20, a.currency);
-  document.getElementById('tech-ema50').textContent = formatPrice(t.ema50, a.currency);
+  document.getElementById('tech-ema20').textContent = `${formatPrice(t.ema20, a.currency)} / ${formatPrice(t.ema50, a.currency)}`;
+  document.getElementById('tech-ema50').textContent = t.ema200 ? formatPrice(t.ema200, a.currency) : '—';
   document.getElementById('tech-rsi').textContent = t.rsi14.toFixed(1);
   document.getElementById('tech-macd').textContent = `${t.macd >= 0 ? '+' : ''}${t.macd.toFixed(2)}`;
   document.getElementById('tech-vol-ratio').textContent = `${t.volumeRatio.toFixed(2)}x`;
-  document.getElementById('tech-sr').textContent = `${formatPrice(t.support20, a.currency)} / ${formatPrice(t.resistance20, a.currency)}`;
+  document.getElementById('tech-sr').textContent = tp.trailingStop ? formatPrice(tp.trailingStop, a.currency) : '—';
 
   // Stock news tab
   const items = a.newsSummary.items || [];
@@ -990,6 +1011,7 @@ function initEvents() {
   document.getElementById('toggle-trendlines').addEventListener('change', (e) => chartCtrl.setShowTrendlines(e.target.checked));
   document.getElementById('toggle-signals').addEventListener('change', (e) => chartCtrl.setShowSignals(e.target.checked));
   document.getElementById('toggle-ema').addEventListener('change', (e) => chartCtrl.setShowEma(e.target.checked));
+  document.getElementById('toggle-trailing').addEventListener('change', (e) => chartCtrl.setShowTrailingStop(e.target.checked));
   document.getElementById('toggle-bb').addEventListener('change', (e) => chartCtrl.setShowBollinger(e.target.checked));
   document.getElementById('toggle-levels').addEventListener('change', (e) => chartCtrl.setShowLevels(e.target.checked));
   document.getElementById('toggle-rsi').addEventListener('change', (e) => {
@@ -1005,14 +1027,27 @@ function initEvents() {
     }
   });
 
+  // Backtest year switcher
+  document.querySelectorAll('#bt-years-group .tf-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#bt-years-group .tf-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.backtestYears = Number(btn.dataset.years) || 5;
+      if (state.activeSymbol) loadBacktest(state.activeSymbol, state.backtestYears);
+    });
+  });
+
   // Detail tabs
   document.querySelectorAll('.dtab').forEach((tab) => {
     tab.addEventListener('click', () => {
       const target = tab.dataset.dtab;
       document.querySelectorAll('.dtab').forEach((t) => t.classList.toggle('active', t === tab));
-      ['signals', 'reasons', 'tech', 'stocknews'].forEach((id) => {
+      ['signals', 'backtest', 'reasons', 'tech', 'stocknews'].forEach((id) => {
         document.getElementById(`dpane-${id}`).classList.toggle('hidden', target !== id);
       });
+      if (target === 'backtest' && state.activeSymbol) {
+        loadBacktest(state.activeSymbol, state.backtestYears || 5);
+      }
     });
   });
 
@@ -1159,4 +1194,159 @@ document.addEventListener('DOMContentLoaded', () => {
   loadMarketNews();
 
   setInterval(loadMarketOverview, 60000);
+});
+
+// ---------- On-Demand Backtest Tab ----------
+
+let lastBacktestData = null;
+
+async function loadBacktest(symbol, years = 5) {
+  const grid = document.getElementById('bt-kpi-grid');
+  const meta = document.getElementById('bt-meta');
+  const canvasWrap = document.getElementById('bt-canvas-wrap');
+  const tradesEl = document.getElementById('bt-trades-list');
+
+  grid.innerHTML = '<div class="empty-msg" style="grid-column:1/-1">กำลังรัน Backtest ย้อนหลัง...</div>';
+  canvasWrap.classList.add('hidden');
+  tradesEl.innerHTML = '';
+
+  try {
+    const res = await apiGet(`/api/backtest/${encodeURIComponent(symbol)}?years=${encodeURIComponent(years)}`);
+    const bt = res.data;
+    lastBacktestData = bt;
+
+    meta.textContent = `${bt.startDate} → ${bt.endDate} (${bt.barsTested} วัน) · ทุน $10,000 · ค่าธรรมเนียม 0.1%/ขา`;
+
+    grid.innerHTML = (bt.strategies || [])
+      .map((s) => {
+        const isRec = s.id === 'v3';
+        const retCls = s.totalReturnPct >= 0 ? 'positive' : 'negative';
+        const sign = s.totalReturnPct >= 0 ? '+' : '';
+        return `
+          <div class="bt-card ${isRec ? 'recommended' : ''}">
+            <span class="bt-card-title">${escapeHtml(s.label)}</span>
+            <strong class="bt-card-val num ${retCls}">${sign}${s.totalReturnPct}%</strong>
+            <div class="bt-card-row num">
+              <span>CAGR ${s.cagrPct}%/ปี</span>
+              <span class="negative">DD ${s.maxDrawdownPct}%</span>
+            </div>
+            <div class="bt-card-row num">
+              <span>Sharpe ${s.sharpe}</span>
+              <span>${s.tradesCount} เทรด (${s.winRatePct}%)</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    canvasWrap.classList.remove('hidden');
+    requestAnimationFrame(() => drawBacktestEquity(bt));
+
+    const trades = bt.recentTrades || [];
+    tradesEl.innerHTML = trades.length
+      ? `<div class="muted-xs" style="margin-bottom:4px;">ประวัติไม้เทรดล่าสุด (V2)</div>` +
+        trades
+          .map((tr) => {
+            const cls = tr.pnlPct >= 0 ? 'positive' : 'negative';
+            const sign = tr.pnlPct >= 0 ? '+' : '';
+            return `
+              <div class="bt-trade-row">
+                <div style="min-width:0">
+                  <span class="num muted-xs">${tr.entryDate} → ${tr.exitDate}</span>
+                  <div style="font-size:12px;color:var(--text-secondary)">${escapeHtml(tr.entryReason)} → ${escapeHtml(tr.exitReason)}</div>
+                </div>
+                <strong class="num ${cls}">${sign}${tr.pnlPct}%</strong>
+              </div>
+            `;
+          })
+          .join('')
+      : '';
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-msg" style="grid-column:1/-1">ทดสอบไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function drawBacktestEquity(bt) {
+  const canvas = document.getElementById('bt-equity-canvas');
+  if (!canvas || !bt?.curves?.dates?.length) return;
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(260, Math.floor(rect.width));
+  const h = Math.max(150, Math.floor(rect.height));
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const gridCol = isLight ? 'rgba(15,23,42,0.07)' : 'rgba(255,255,255,0.05)';
+  const textCol = isLight ? '#64748b' : '#7d8999';
+
+  const curves = bt.curves;
+  const n = curves.dates.length;
+  const pad = { top: 12, right: 56, bottom: 22, left: 8 };
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+
+  const allVals = [...curves.buyHold, ...curves.v2, ...curves.v3];
+  const minV = Math.max(500, Math.min(...allVals) * 0.92);
+  const maxV = Math.max(...allVals) * 1.06;
+  const useLog = maxV / minV > 6;
+  const mapY = (v) => (useLog ? Math.log10(Math.max(100, v)) : v);
+  const yMin = mapY(minV);
+  const yMax = mapY(maxV);
+
+  const xFor = (i) => pad.left + (i / Math.max(1, n - 1)) * plotW;
+  const yFor = (v) => pad.top + ((yMax - mapY(v)) / Math.max(0.0001, yMax - yMin)) * plotH;
+
+  ctx.strokeStyle = gridCol;
+  ctx.lineWidth = 1;
+  ctx.font = '10px ui-monospace, monospace';
+  ctx.fillStyle = textCol;
+  ctx.textAlign = 'left';
+
+  for (let g = 0; g <= 3; g += 1) {
+    const y = pad.top + (g / 3) * plotH;
+    const raw = useLog ? Math.pow(10, yMax - (g / 3) * (yMax - yMin)) : maxV - (g / 3) * (maxV - minV);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(w - pad.right, y);
+    ctx.stroke();
+    const lbl = raw >= 1e6 ? `$${(raw / 1e6).toFixed(1)}M` : `$${Math.round(raw / 1000)}K`;
+    ctx.fillText(lbl, w - pad.right + 5, y + 3);
+  }
+
+  const step = Math.max(1, Math.floor(n / 4));
+  for (let i = 0; i < n; i += step) {
+    ctx.textAlign = i === 0 ? 'left' : 'center';
+    ctx.fillText(curves.dates[i].slice(0, 7), xFor(i), h - 6);
+  }
+
+  const series = [
+    { data: curves.buyHold, color: '#94a3b8', width: 1.5 },
+    { data: curves.v2, color: '#f59e0b', width: 1.8 },
+    { data: curves.v3, color: '#10b981', width: 2.2 },
+  ];
+
+  for (const s of series) {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.width;
+    ctx.beginPath();
+    s.data.forEach((v, i) => {
+      const x = xFor(i);
+      const y = yFor(v);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }
+}
+
+window.addEventListener('resize', () => {
+  if (lastBacktestData && !document.getElementById('dpane-backtest').classList.contains('hidden')) {
+    drawBacktestEquity(lastBacktestData);
+  }
 });

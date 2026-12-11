@@ -205,3 +205,25 @@ test('computeTrendlines and detectCandlestickPattern identify support/resistance
   assert.equal(pat?.nameEn, 'Bullish Engulfing');
   assert.equal(pat?.type, 'BUY');
 });
+
+test('runBacktestOnCandles computes causal Buy&Hold, V2, and V3 Hybrid metrics cleanly', () => {
+  const { runBacktestOnCandles } = require('../src/services/backtestService');
+  const baseTs = 1600000000;
+  const candles = Array.from({ length: 420 }, (_, i) => {
+    const trend = 100 + i * 0.25 + Math.sin(i / 8) * 6;
+    return {
+      time: baseTs + i * 86400,
+      open: trend - 0.5,
+      high: trend + 1.8,
+      low: trend - 1.6,
+      close: trend + 0.4,
+      volume: 1500000 + (i % 5) * 200000,
+    };
+  });
+
+  const bt = runBacktestOnCandles(candles, 1);
+  assert.equal(bt.strategies.length, 3);
+  assert.ok(bt.curves.dates.length > 20);
+  assert.ok(Number.isFinite(bt.strategies[2].cagrPct));
+  assert.ok(Number.isFinite(bt.strategies[2].maxDrawdownPct));
+});
