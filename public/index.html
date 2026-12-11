@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StockPulse TH — แพลตฟอร์มข่าวหุ้น วิเคราะห์ตัวน่าซื้อ พอร์ต &amp; กราฟ Real-Time</title>
+  <title>StockPulse — ข่าวหุ้น วิเคราะห์ตัวน่าซื้อ &amp; กราฟ Real-Time</title>
   <meta
     name="description"
-    content="แพลตฟอร์ม Full-Stack ดูข่าวหุ้นไทย (SET) และหุ้นสหรัฐ (US) วิเคราะห์หุ้นน่าซื้อประจำวันพร้อมโซนราคาเข้าซื้อ เป้าหมาย พอร์ตติดตาม P&L ระบบแจ้งเตือนราคา และกราฟแท่งเทียน Real-Time"
+    content="เว็บดูข่าวหุ้น วิเคราะห์หุ้นน่าซื้อประจำวัน และกราฟ Real-Time สไตล์มินิมอลโทนมืด"
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -20,135 +20,107 @@
   <!-- Toast Notification Stack -->
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
-  <!-- Top Market Indices Tape -->
-  <div class="market-tape" aria-label="ดัชนีตลาดหุ้นและอัตราแลกเปลี่ยน">
-    <div class="market-tape-inner" id="market-tape-list">
-      <span class="tape-loading">กำลังโหลดดัชนีตลาดแบบ Real-Time...</span>
-    </div>
-    <div class="stream-indicator" id="stream-indicator" title="สถานะการเชื่อมต่อราคาและแจ้งเตือนแบบ Real-Time">
-      <span class="status-dot" id="stream-dot"></span>
-      <span id="stream-text">เชื่อมต่อสด</span>
-    </div>
-  </div>
-
-  <!-- Main Header -->
+  <!-- Minimal Top Header -->
   <header class="app-header">
-    <div class="header-left">
-      <div class="brand">
-        <svg class="brand-mark" width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <rect width="28" height="28" rx="7" fill="currentColor" fill-opacity="0.12" />
-          <path d="M5 19.5L10.5 13.5L14.8 16.5L22.5 8.5" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M17.5 8.5H22.5V13.5" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <div>
-          <h1 class="brand-title">StockPulse TH</h1>
-          <p class="brand-sub">ข่าวหุ้น • วิเคราะห์ตัวน่าซื้อ • พอร์ต &amp; แจ้งเตือน • กราฟ Real-Time</p>
+    <div class="header-inner">
+      <div class="header-left">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1 class="brand-title">StockPulse</h1>
         </div>
+
+        <nav class="pill-switch" id="market-switcher" aria-label="เลือกตลาดหุ้น">
+          <button type="button" class="pill-btn active" data-market="ALL" id="btn-market-all">ทั้งหมด</button>
+          <button type="button" class="pill-btn" data-market="TH" id="btn-market-th">ไทย (SET)</button>
+          <button type="button" class="pill-btn" data-market="US" id="btn-market-us">สหรัฐ (US)</button>
+        </nav>
       </div>
 
-      <!-- Market Switcher -->
-      <nav class="segmented-control" id="market-switcher" aria-label="เลือกตลาดหุ้น">
-        <button type="button" class="seg-btn active" data-market="ALL" id="btn-market-all">ทั้งหมด</button>
-        <button type="button" class="seg-btn" data-market="TH" id="btn-market-th">หุ้นไทย (SET)</button>
-        <button type="button" class="seg-btn" data-market="US" id="btn-market-us">หุ้นสหรัฐ (US)</button>
-      </nav>
+      <div class="header-right">
+        <div class="search-wrapper">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.35-4.35"></path>
+          </svg>
+          <input
+            type="text"
+            id="stock-search-input"
+            class="search-input"
+            placeholder="ค้นหาหุ้น เช่น BDMS, KBANK, NVDA..."
+            autocomplete="off"
+            aria-label="ค้นหาหุ้น"
+          />
+          <div class="search-dropdown hidden" id="search-dropdown" role="listbox"></div>
+        </div>
+
+        <div class="live-pill" id="stream-indicator" title="สถานะราคาสด Real-Time">
+          <span class="status-dot" id="stream-dot"></span>
+          <span id="stream-text" class="num">สด</span>
+        </div>
+
+        <button type="button" class="icon-btn" id="btn-open-api" title="API &amp; ตั้งค่า" aria-label="API และตั้งค่า">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-theme-toggle" title="สลับโหมดสี" aria-label="สลับโหมดสี">
+          <svg id="theme-icon-sun" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+          <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <div class="header-right">
-      <!-- Global Ticker Search -->
-      <div class="search-wrapper">
-        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="8"></circle>
-          <path d="m21 21-4.35-4.35"></path>
-        </svg>
-        <input
-          type="text"
-          id="stock-search-input"
-          class="search-input"
-          placeholder="ค้นหาหุ้นไทย/สหรัฐ เช่น SCB.BK, CPALL.BK, NVDA..."
-          autocomplete="off"
-          aria-label="ค้นหาหุ้น"
-        />
-        <div class="search-dropdown hidden" id="search-dropdown" role="listbox"></div>
+    <!-- Subtle Minimal Market Indices Strip -->
+    <div class="indices-strip" aria-label="ดัชนีตลาด">
+      <div class="indices-inner" id="market-tape-list">
+        <span class="muted-xs">กำลังโหลดดัชนี...</span>
       </div>
-
-      <button type="button" class="btn-outline" id="btn-open-api" title="ทดสอบ REST API, ฐานข้อมูล SQLite และตั้งค่า API Keys">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <polyline points="16 18 22 12 16 6"></polyline>
-          <polyline points="8 6 2 12 8 18"></polyline>
-        </svg>
-        <span>API &amp; ตั้งค่า</span>
-      </button>
-
-      <button type="button" class="btn-icon" id="btn-theme-toggle" title="สลับโหมดสว่าง / มืด" aria-label="สลับโหมดสี">
-        <svg id="theme-icon-sun" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="5"></circle>
-          <line x1="12" y1="1" x2="12" y2="3"></line>
-          <line x1="12" y1="21" x2="12" y2="23"></line>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-          <line x1="1" y1="12" x2="3" y2="12"></line>
-          <line x1="21" y1="12" x2="23" y2="12"></line>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-        </svg>
-        <svg id="theme-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-        </svg>
-      </button>
     </div>
   </header>
 
-  <!-- Daily Top Picks Summary Strip -->
-  <section class="highlights-bar" aria-label="สรุปหุ้นเด่นน่าซื้อวันนี้">
-    <div class="highlights-label">
-      <span class="highlights-title">สรุปหุ้นน่าซื้อวันนี้</span>
-      <span class="highlights-meta" id="picks-updated-at">กำลังวิเคราะห์ข้อมูลตลาดจริง...</span>
-    </div>
-    <div class="highlights-cards" id="top-highlights-strip">
-      <div class="skeleton-chip"></div>
-      <div class="skeleton-chip"></div>
-      <div class="skeleton-chip"></div>
-      <div class="skeleton-chip"></div>
-    </div>
-  </section>
-
-  <!-- Main 2-Column Workspace -->
+  <!-- Main Clean 2-Column Workspace -->
   <main class="workspace">
-    <!-- Left Primary Column: Real-Time Chart + Trade Plan & Deep Analysis -->
-    <section class="main-stage" aria-label="กราฟราคาและบทวิเคราะห์หุ้น">
-      <!-- Active Stock Header & Real-Time Chart -->
-      <article class="panel chart-panel">
+    <!-- Left Primary Stage -->
+    <section class="main-stage" aria-label="กราฟและการวิเคราะห์หุ้น">
+      <!-- Hero & Real-Time Chart Card -->
+      <article class="surface chart-card">
         <div class="stock-hero">
-          <div class="stock-identity">
-            <div class="stock-title-row">
-              <h2 class="stock-symbol" id="active-symbol">—</h2>
-              <span class="market-tag" id="active-market-tag">—</span>
-              <span class="sector-tag" id="active-sector-tag">—</span>
-              <button type="button" class="btn-star" id="btn-toggle-watchlist" title="เพิ่ม/ลบจาก Watchlist (SQLite)" aria-label="บันทึกใน Watchlist">☆</button>
-              <button type="button" class="btn-ghost-sm hidden" id="btn-add-scanner" title="เพิ่มหุ้นนี้เข้าเครื่องสแกนประจำวัน">+ เข้าเครื่องสแกน</button>
+          <div class="stock-id">
+            <div class="symbol-line">
+              <h2 class="hero-symbol" id="active-symbol">—</h2>
+              <span class="subtle-tag" id="active-market-tag">—</span>
+              <button type="button" class="star-btn" id="btn-toggle-watchlist" title="ติดตาม Watchlist" aria-label="ติดตาม Watchlist">☆</button>
+              <button type="button" class="ghost-pill hidden" id="btn-add-scanner">+ เพิ่มเข้าสแกน</button>
             </div>
-            <p class="stock-fullname" id="active-name">กำลังโหลดข้อมูลหุ้น...</p>
+            <p class="hero-name" id="active-name">กำลังโหลด...</p>
           </div>
 
-          <div class="stock-price-block">
-            <div class="live-price-row">
-              <span class="live-price num" id="active-price">—</span>
-              <span class="price-change num" id="active-change">—</span>
+          <div class="price-block">
+            <div class="price-line">
+              <span class="hero-price num" id="active-price">—</span>
+              <span class="hero-change num" id="active-change">—</span>
             </div>
-            <div class="price-meta-row">
-              <span id="active-day-range" class="num">ช่วงวันนี้: —</span>
-              <span class="meta-sep">•</span>
-              <span id="active-volume" class="num">วอลุ่ม: —</span>
-              <span class="meta-sep">•</span>
-              <span id="active-updated-time">อัปเดตล่าสุด: —</span>
-            </div>
+            <div class="price-sub num" id="active-meta-line">—</div>
           </div>
         </div>
 
-        <!-- Chart Controls Toolbar -->
-        <div class="chart-toolbar">
-          <div class="timeframe-group" id="timeframe-group" role="group" aria-label="เลือกช่วงเวลากราฟ">
+        <!-- Minimal Chart Controls -->
+        <div class="chart-bar">
+          <div class="tf-group" id="timeframe-group" role="group" aria-label="ช่วงเวลา">
             <button type="button" class="tf-btn" data-range="1d">1D</button>
             <button type="button" class="tf-btn" data-range="5d">5D</button>
             <button type="button" class="tf-btn" data-range="1mo">1M</button>
@@ -157,416 +129,377 @@
             <button type="button" class="tf-btn" data-range="1y">1Y</button>
           </div>
 
-          <div class="chart-options">
-            <div class="mini-segmented" id="chart-type-group">
-              <button type="button" class="mini-seg active" data-type="candlestick" id="btn-chart-candle">แท่งเทียน</button>
-              <button type="button" class="mini-seg" data-type="area" id="btn-chart-area">เส้นราคา</button>
+          <div class="chart-tools">
+            <div class="mini-switch" id="chart-type-group">
+              <button type="button" class="mini-btn active" data-type="candlestick" id="btn-chart-candle">แท่งเทียน</button>
+              <button type="button" class="mini-btn" data-type="area" id="btn-chart-area">เส้น</button>
             </div>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-ema" checked />
-              <span>EMA 20/50</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-bb" />
-              <span>Bollinger</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-levels" checked />
-              <span>โซนซื้อ/เป้า</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-rsi" checked />
-              <span>RSI</span>
-            </label>
-            <label class="toggle-chip">
-              <input type="checkbox" id="toggle-macd" />
-              <span>MACD</span>
-            </label>
+
+            <!-- Compact Indicators Popover -->
+            <div class="popover-wrap">
+              <button type="button" class="ghost-pill" id="btn-indicators-menu">อินดิเคเตอร์ ▾</button>
+              <div class="popover-menu hidden" id="indicators-popover">
+                <label class="pop-item"><input type="checkbox" id="toggle-ema" checked /> <span>EMA 20 / 50</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-levels" checked /> <span>โซนซื้อ / เป้า / ตัดขาดทุน</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-bb" /> <span>Bollinger Bands</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-rsi" /> <span>กราฟ RSI (14)</span></label>
+                <label class="pop-item"><input type="checkbox" id="toggle-macd" /> <span>กราฟ MACD</span></label>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Legend Overlay -->
-        <div class="chart-legend" id="chart-legend">
-          <span class="legend-item"><i class="swatch swatch-ema20"></i>EMA 20</span>
-          <span class="legend-item"><i class="swatch swatch-ema50"></i>EMA 50</span>
-          <span class="legend-item"><i class="swatch swatch-entry"></i>โซนเข้าซื้อ</span>
-          <span class="legend-item"><i class="swatch swatch-target"></i>เป้าหมาย</span>
-          <span class="legend-item"><i class="swatch swatch-stop"></i>ตัดขาดทุน</span>
+        <!-- Main TradingView Chart -->
+        <div class="chart-canvas-wrap" id="main-chart-container">
+          <div class="chart-loading" id="chart-loading">กำลังโหลดกราฟ...</div>
         </div>
 
-        <!-- Main Lightweight Charts Container -->
-        <div class="chart-container" id="main-chart-container">
-          <div class="chart-loading" id="chart-loading">กำลังโหลดกราฟ Real-Time...</div>
-        </div>
-
-        <!-- Synchronized RSI(14) Sub-Chart -->
-        <div class="rsi-wrapper" id="rsi-wrapper">
-          <div class="rsi-header">
-            <span>RSI (14) — Overbought 70 / Oversold 30</span>
+        <!-- Optional RSI(14) Sub-Chart (Hidden by default for minimal calm look; toggle in Indicators) -->
+        <div class="subchart-wrap hidden" id="rsi-wrapper">
+          <div class="subchart-head">
+            <span>RSI (14)</span>
             <span class="num" id="rsi-live-value">—</span>
           </div>
-          <div class="rsi-container" id="rsi-chart-container"></div>
+          <div class="subchart-canvas" id="rsi-chart-container"></div>
         </div>
 
-        <!-- Synchronized MACD(12, 26, 9) Sub-Chart -->
-        <div class="rsi-wrapper hidden" id="macd-wrapper">
-          <div class="rsi-header">
-            <span>MACD (12, 26, 9) — เส้น MACD (น้ำเงิน) / Signal (ส้ม)</span>
+        <!-- Optional MACD Sub-Chart -->
+        <div class="subchart-wrap hidden" id="macd-wrapper">
+          <div class="subchart-head">
+            <span>MACD (12, 26, 9)</span>
             <span class="num" id="macd-live-value">—</span>
           </div>
-          <div class="rsi-container" id="macd-chart-container"></div>
+          <div class="subchart-canvas" id="macd-chart-container"></div>
         </div>
       </article>
 
-      <!-- Actionable Buy Analysis & Reasoning Panel -->
-      <article class="panel analysis-panel" id="analysis-panel">
-        <div class="analysis-header">
-          <div>
-            <h3 class="section-heading">คำแนะนำ &amp; เหตุผลว่าทำไมน่าซื้อวันนี้</h3>
-            <p class="section-sub" id="analysis-subtitle">ประมวลผลอัตโนมัติจากราคาจริง ตัวชี้วัดเทคนิค และกระแสข่าวล่าสุด</p>
-          </div>
-          <div class="signal-summary" id="signal-summary">
-            <button type="button" class="btn-outline btn-sm" id="btn-open-alert-modal">+ ตั้งแจ้งเตือนราคา</button>
-            <button type="button" class="btn-outline btn-sm" id="btn-open-portfolio-modal">+ บันทึกเข้าพอร์ต</button>
-            <span class="signal-badge" id="active-signal-badge">—</span>
-            <div class="score-pill">
-              <span class="score-label">คะแนนรวม</span>
-              <strong class="score-value num" id="active-score">—</strong>
+      <!-- Visual-First Buy Decision Card -->
+      <article class="surface decision-card" id="analysis-panel">
+        <!-- Top Visual Verdict Row: Score Ring + Signal + Quick Action Buttons -->
+        <div class="verdict-top">
+          <div class="verdict-left">
+            <div class="score-ring" id="score-ring" aria-label="คะแนนวิเคราะห์">
+              <svg viewBox="0 0 64 64" width="58" height="58">
+                <circle class="ring-bg" cx="32" cy="32" r="27"></circle>
+                <circle class="ring-fg" id="score-ring-arc" cx="32" cy="32" r="27" stroke-dasharray="169.65" stroke-dashoffset="169.65"></circle>
+              </svg>
+              <span class="ring-num num" id="active-score">—</span>
             </div>
-          </div>
-        </div>
-
-        <!-- Actionable Price Plan Grid -->
-        <div class="trade-plan-grid">
-          <div class="plan-metric plan-entry">
-            <span class="metric-label">โซนราคาเข้าซื้อแนะนำ</span>
-            <strong class="metric-value num" id="plan-entry-zone">—</strong>
-            <span class="metric-note">อิงแนวรับ EMA20 &amp; ความผันผวน ATR</span>
-          </div>
-          <div class="plan-metric plan-target">
-            <span class="metric-label">ราคาเป้าหมายทำกำไร</span>
-            <strong class="metric-value num" id="plan-target-price">—</strong>
-            <span class="metric-note positive num" id="plan-upside">Upside —</span>
-          </div>
-          <div class="plan-metric plan-stop">
-            <span class="metric-label">จุดตัดขาดทุน (Stop Loss)</span>
-            <strong class="metric-value num" id="plan-stop-loss">—</strong>
-            <span class="metric-note negative num" id="plan-downside">ความเสี่ยง —</span>
-          </div>
-          <div class="plan-metric plan-rr">
-            <span class="metric-label">Risk : Reward</span>
-            <strong class="metric-value num" id="plan-rr">—</strong>
-            <span class="metric-note" id="plan-news-tone">โทนข่าว: —</span>
-          </div>
-        </div>
-
-        <!-- 4-Factor Score Bars -->
-        <div class="score-breakdown" id="score-breakdown">
-          <div class="factor-item">
-            <div class="factor-top"><span>แนวโน้มราคา (Trend)</span><span class="num" id="score-trend">0/30</span></div>
-            <div class="progress-track"><div class="progress-fill" id="bar-trend" style="width:0%"></div></div>
-          </div>
-          <div class="factor-item">
-            <div class="factor-top"><span>โมเมนตัม (RSI / MACD)</span><span class="num" id="score-momentum">0/25</span></div>
-            <div class="progress-track"><div class="progress-fill" id="bar-momentum" style="width:0%"></div></div>
-          </div>
-          <div class="factor-item">
-            <div class="factor-top"><span>วอลุ่มและโครงสร้าง</span><span class="num" id="score-structure">0/20</span></div>
-            <div class="progress-track"><div class="progress-fill" id="bar-structure" style="width:0%"></div></div>
-          </div>
-          <div class="factor-item">
-            <div class="factor-top"><span>แรงส่งข่าว (Sentiment)</span><span class="num" id="score-news">0/25</span></div>
-            <div class="progress-track"><div class="progress-fill" id="bar-news" style="width:0%"></div></div>
-          </div>
-        </div>
-
-        <!-- Reasons & Risks -->
-        <div class="reasoning-columns">
-          <div class="reason-box">
-            <h4 class="reason-title positive">เหตุผลเชิงบวกที่สนับสนุนการเข้าซื้อ</h4>
-            <ul class="reason-list" id="reasons-list">
-              <li class="muted">กำลังวิเคราะห์ข้อมูล...</li>
-            </ul>
-          </div>
-          <div class="reason-box">
-            <h4 class="reason-title warning">จุดเฝ้าระวังและการบริหารความเสี่ยง</h4>
-            <ul class="reason-list" id="risks-list">
-              <li class="muted">กำลังประเมินความเสี่ยง...</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- Technical Indicators Snapshot Strip -->
-        <div class="tech-strip" id="tech-strip">
-          <div class="tech-cell"><span>EMA 20</span><strong class="num" id="tech-ema20">—</strong></div>
-          <div class="tech-cell"><span>EMA 50</span><strong class="num" id="tech-ema50">—</strong></div>
-          <div class="tech-cell"><span>RSI (14)</span><strong class="num" id="tech-rsi">—</strong></div>
-          <div class="tech-cell"><span>MACD</span><strong class="num" id="tech-macd">—</strong></div>
-          <div class="tech-cell"><span>Volume vs 20D</span><strong class="num" id="tech-vol-ratio">—</strong></div>
-          <div class="tech-cell"><span>แนวรับ / แนวต้าน 20D</span><strong class="num" id="tech-sr">—</strong></div>
-        </div>
-
-        <!-- AI Deep-Dive Section -->
-        <div class="ai-box">
-          <div class="ai-box-header">
             <div>
-              <h4 class="ai-title">บทวิเคราะห์เจาะลึกประจำวัน (Quant NLP / AI)</h4>
-              <span class="ai-provider" id="ai-provider-label">คลิกเพื่อสร้างบทวิเคราะห์สรุปจากข้อมูลและข่าวจริงล่าสุด</span>
+              <div class="verdict-badge-row">
+                <span class="signal-pill" id="active-signal-badge">—</span>
+                <span class="rr-chip num" id="plan-rr">R:R —</span>
+              </div>
+              <p class="verdict-summary" id="analysis-headline">กำลังวิเคราะห์สัญญาณ...</p>
             </div>
-            <button type="button" class="btn-primary" id="btn-generate-ai">วิเคราะห์เจาะลึก</button>
           </div>
-          <div class="ai-content hidden" id="ai-thesis-content"></div>
+
+          <div class="verdict-actions">
+            <button type="button" class="ghost-pill" id="btn-open-alert-modal">ตั้งเตือนราคา</button>
+            <button type="button" class="primary-pill" id="btn-open-portfolio-modal">+ ซื้อเข้าพอร์ต</button>
+          </div>
         </div>
 
-        <!-- Stock-Specific Recent News -->
-        <div class="stock-news-section">
-          <h4 class="sub-heading">ข่าวล่าสุดที่เกี่ยวข้องกับ <span id="stock-news-symbol">—</span></h4>
-          <div class="compact-news-list" id="stock-news-list">
-            <p class="muted">กำลังโหลดข่าวล่าสุด...</p>
+        <!-- Visual Price Plan Bar (Stop Loss ── Buy Zone ── Current ── Target) -->
+        <div class="price-map">
+          <div class="price-map-cols">
+            <div class="pm-col">
+              <span class="pm-label">จุดตัดขาดทุน</span>
+              <strong class="pm-val num negative" id="plan-stop-loss">—</strong>
+              <span class="pm-sub num" id="plan-downside">—</span>
+            </div>
+            <div class="pm-col pm-center">
+              <span class="pm-label">โซนราคาเข้าซื้อ</span>
+              <strong class="pm-val num" id="plan-entry-zone">—</strong>
+              <span class="pm-sub" id="plan-news-tone">—</span>
+            </div>
+            <div class="pm-col pm-right">
+              <span class="pm-label">ราคาเป้าหมาย</span>
+              <strong class="pm-val num positive" id="plan-target-price">—</strong>
+              <span class="pm-sub positive num" id="plan-upside">—</span>
+            </div>
           </div>
+
+          <div class="visual-track" aria-hidden="true">
+            <div class="vt-zone-buy" id="vt-zone-buy" style="left:28%;width:18%;"></div>
+            <div class="vt-marker-now" id="vt-marker-now" style="left:36%;" title="ราคาปัจจุบัน"></div>
+          </div>
+        </div>
+
+        <!-- Clean Tabbed Details (Progressive Disclosure — No Wall of Text!) -->
+        <div class="detail-tabs" role="tablist">
+          <button type="button" class="dtab active" data-dtab="reasons" id="dtab-reasons">ทำไมถึงน่าซื้อ</button>
+          <button type="button" class="dtab" data-dtab="tech" id="dtab-tech">ตัวชี้วัดเทคนิค</button>
+          <button type="button" class="dtab" data-dtab="stocknews" id="dtab-stocknews">ข่าวหุ้นนี้ <span class="num muted-xs" id="stock-news-count"></span></button>
+        </div>
+
+        <!-- Detail Pane 1: Concise Reasons + Optional AI Brief -->
+        <div class="detail-pane" id="dpane-reasons">
+          <div class="signal-points" id="reasons-list"></div>
+          <div class="ai-inline">
+            <button type="button" class="ghost-pill" id="btn-generate-ai">✦ ให้ AI สรุปบทวิเคราะห์สั้นๆ</button>
+            <span class="muted-xs" id="ai-provider-label"></span>
+          </div>
+          <div class="ai-output hidden" id="ai-thesis-content"></div>
+        </div>
+
+        <!-- Detail Pane 2: Technical Indicators & 4-Factor Bars -->
+        <div class="detail-pane hidden" id="dpane-tech">
+          <div class="factor-grid">
+            <div class="factor-row">
+              <div class="factor-top"><span>แนวโน้ม (Trend)</span><span class="num" id="score-trend">0/30</span></div>
+              <div class="bar-track"><div class="bar-fill" id="bar-trend"></div></div>
+            </div>
+            <div class="factor-row">
+              <div class="factor-top"><span>โมเมนตัม</span><span class="num" id="score-momentum">0/25</span></div>
+              <div class="bar-track"><div class="bar-fill" id="bar-momentum"></div></div>
+            </div>
+            <div class="factor-row">
+              <div class="factor-top"><span>วอลุ่ม</span><span class="num" id="score-structure">0/20</span></div>
+              <div class="bar-track"><div class="bar-fill" id="bar-structure"></div></div>
+            </div>
+            <div class="factor-row">
+              <div class="factor-top"><span>กระแสข่าว</span><span class="num" id="score-news">0/25</span></div>
+              <div class="bar-track"><div class="bar-fill" id="bar-news"></div></div>
+            </div>
+          </div>
+
+          <div class="tech-grid">
+            <div class="tech-item"><span>EMA 20</span><strong class="num" id="tech-ema20">—</strong></div>
+            <div class="tech-item"><span>EMA 50</span><strong class="num" id="tech-ema50">—</strong></div>
+            <div class="tech-item"><span>RSI (14)</span><strong class="num" id="tech-rsi">—</strong></div>
+            <div class="tech-item"><span>MACD</span><strong class="num" id="tech-macd">—</strong></div>
+            <div class="tech-item"><span>Volume</span><strong class="num" id="tech-vol-ratio">—</strong></div>
+            <div class="tech-item"><span>แนวรับ / ต้าน</span><strong class="num" id="tech-sr">—</strong></div>
+          </div>
+        </div>
+
+        <!-- Detail Pane 3: Stock-Specific News -->
+        <div class="detail-pane hidden" id="dpane-stocknews">
+          <div class="minimal-news-list" id="stock-news-list"></div>
         </div>
       </article>
     </section>
 
-    <!-- Right Rail: Today's Buy Picks / Live News / Portfolio & Alerts / Watchlist -->
-    <aside class="right-rail" aria-label="รายการหุ้นน่าซื้อ ข่าว พอร์ต และแจ้งเตือน">
-      <div class="panel rail-panel">
-        <div class="rail-tabs rail-tabs-4" role="tablist">
+    <!-- Right Clean Minimal Rail -->
+    <aside class="right-rail" aria-label="รายการหุ้นน่าซื้อและข่าว">
+      <div class="surface rail-card">
+        <div class="rail-tabs" role="tablist">
           <button type="button" class="rail-tab active" data-tab="picks" id="tab-picks" role="tab" aria-selected="true">
-            น่าซื้อ <span class="tab-count num" id="count-picks">0</span>
+            น่าซื้อ <span class="tab-num num" id="count-picks">0</span>
           </button>
           <button type="button" class="rail-tab" data-tab="news" id="tab-news" role="tab" aria-selected="false">
-            ข่าวสด <span class="tab-count num" id="count-news">0</span>
+            ข่าว <span class="tab-num num" id="count-news">0</span>
           </button>
           <button type="button" class="rail-tab" data-tab="portfolio" id="tab-portfolio" role="tab" aria-selected="false">
-            พอร์ต/เตือน <span class="tab-count num" id="count-portfolio">0</span>
+            พอร์ต <span class="tab-num num" id="count-portfolio">0</span>
           </button>
           <button type="button" class="rail-tab" data-tab="watchlist" id="tab-watchlist" role="tab" aria-selected="false">
-            ติดตาม <span class="tab-count num" id="count-watchlist">0</span>
+            ติดตาม <span class="tab-num num" id="count-watchlist">0</span>
           </button>
         </div>
 
-        <!-- Tab 1: Today's Ranked Buy Picks -->
+        <!-- Tab 1: Minimal Scannable Ranked Picks -->
         <div class="rail-pane" id="pane-picks">
-          <div class="pane-controls">
-            <select id="picks-signal-filter" class="select-sm" aria-label="กรองตามสัญญาณ">
-              <option value="ALL">ทุกสัญญาณ (เรียงคะแนนสูงสุด)</option>
-              <option value="BUY_ONLY">เฉพาะน่าซื้อ / น่าซื้อมาก</option>
-              <option value="HOLD">ถือรอดูจังหวะ</option>
+          <div class="rail-bar">
+            <select id="picks-signal-filter" class="minimal-select" aria-label="กรองสัญญาณ">
+              <option value="ALL">เรียงตามคะแนนสูงสุด</option>
+              <option value="BUY_ONLY">เฉพาะน่าซื้อ</option>
+              <option value="HOLD">ถือรอดู</option>
             </select>
-            <button type="button" class="btn-ghost-sm" id="btn-refresh-picks" title="รีเฟรชผลวิเคราะห์ล่าสุด">รีเฟรช</button>
+            <button type="button" class="text-btn" id="btn-refresh-picks">รีเฟรช</button>
           </div>
-          <div class="picks-list" id="picks-list">
-            <div class="loading-state">กำลังสแกนหุ้นไทยและสหรัฐจากราคาและข่าวจริง...</div>
+          <div class="rail-scroll" id="picks-list">
+            <div class="empty-msg">กำลังโหลดรายการหุ้น...</div>
           </div>
         </div>
 
-        <!-- Tab 2: Live Market News -->
+        <!-- Tab 2: Minimal Live News -->
         <div class="rail-pane hidden" id="pane-news">
-          <div class="pane-controls">
-            <select id="news-sentiment-filter" class="select-sm" aria-label="กรองตามอารมณ์ข่าว">
+          <div class="rail-bar">
+            <select id="news-sentiment-filter" class="minimal-select" aria-label="กรองข่าว">
               <option value="ALL">ข่าวทั้งหมด</option>
-              <option value="positive">เฉพาะข่าวบวก</option>
-              <option value="negative">เฉพาะข่าวลบ</option>
-              <option value="neutral">ข่าวกลาง</option>
+              <option value="positive">ข่าวบวก</option>
+              <option value="negative">ข่าวลบ</option>
             </select>
-            <button type="button" class="btn-ghost-sm" id="btn-refresh-news">อัปเดตข่าว</button>
+            <button type="button" class="text-btn" id="btn-refresh-news">อัปเดต</button>
           </div>
-          <div class="news-feed" id="market-news-list">
-            <div class="loading-state">กำลังดึงข่าวหุ้นจาก Google News &amp; Yahoo Finance...</div>
+          <div class="rail-scroll" id="market-news-list">
+            <div class="empty-msg">กำลังโหลดข่าว...</div>
           </div>
         </div>
 
-        <!-- Tab 3: Portfolio Real-Time P&L + Price Alerts (SQLite) -->
+        <!-- Tab 3: Portfolio & Alerts -->
         <div class="rail-pane hidden" id="pane-portfolio">
-          <div class="portfolio-summary-bar" id="portfolio-summary-bar">
-            <div class="pf-sum-item">
-              <span class="muted-xs">พอร์ตหุ้นไทย (THB)</span>
+          <div class="pf-totals">
+            <div>
+              <span class="muted-xs">พอร์ตไทย (THB)</span>
               <strong class="num" id="pf-sum-thb">฿0.00</strong>
             </div>
-            <div class="pf-sum-item">
-              <span class="muted-xs">พอร์ตหุ้นสหรัฐ (USD)</span>
+            <div style="text-align:right">
+              <span class="muted-xs">พอร์ตสหรัฐ (USD)</span>
               <strong class="num" id="pf-sum-usd">$0.00</strong>
             </div>
           </div>
-          <div class="pane-controls">
-            <span class="muted-xs">พอร์ตจำลอง (P&amp;L สด)</span>
-            <button type="button" class="btn-ghost-sm" id="btn-rail-add-pos">+ เพิ่มพอร์ต</button>
+
+          <div class="rail-bar">
+            <span class="muted-xs">รายการในพอร์ต</span>
+            <button type="button" class="text-btn" id="btn-rail-add-pos">+ เพิ่ม</button>
           </div>
-          <div class="sub-list" id="portfolio-list">
-            <div class="empty-state">ยังไม่มีรายการในพอร์ต กด “+ บันทึกเข้าพอร์ต” เพื่อติดตามกำไร/ขาดทุนแบบ Real-Time</div>
+          <div class="rail-subscroll" id="portfolio-list">
+            <div class="empty-msg">ยังไม่มีหุ้นในพอร์ต</div>
           </div>
-          <div class="pane-controls border-top-ctrl">
-            <span class="muted-xs">แจ้งเตือนราคา (Real-Time Alerts)</span>
-            <button type="button" class="btn-ghost-sm" id="btn-rail-add-alert">+ ตั้งเตือน</button>
+
+          <div class="rail-bar top-divider">
+            <span class="muted-xs">แจ้งเตือนราคา</span>
+            <button type="button" class="text-btn" id="btn-rail-add-alert">+ ตั้งเตือน</button>
           </div>
-          <div class="sub-list" id="alerts-list">
-            <div class="empty-state">ยังไม่มีการตั้งเตือนราคา</div>
+          <div class="rail-subscroll" id="alerts-list">
+            <div class="empty-msg">ยังไม่มีการตั้งเตือน</div>
           </div>
         </div>
 
-        <!-- Tab 4: SQLite Synced Watchlist -->
+        <!-- Tab 4: Watchlist -->
         <div class="rail-pane hidden" id="pane-watchlist">
-          <div class="pane-controls">
-            <span class="muted-xs">ซิงก์ฐานข้อมูล SQLite อัตโนมัติ</span>
-          </div>
-          <div class="picks-list" id="watchlist-list"></div>
+          <div class="rail-scroll" id="watchlist-list"></div>
         </div>
       </div>
     </aside>
   </main>
 
-  <!-- Disclaimer Footer -->
   <footer class="app-footer">
-    <p>
-      <strong>คำเตือน:</strong> StockPulse TH Full-Stack ดึงข้อมูลราคา กราฟ และข่าวจริงจากแหล่งข้อมูลสาธารณะ (Yahoo Finance, Google News RSS และ API เสริม)
-      พร้อมบันทึกข้อมูลพอร์ต Watchlist แจ้งเตือน และประวัติวิเคราะห์ในฐานข้อมูล SQLite เพื่อประกอบการตัดสินใจเท่านั้น ไม่ใช่คำแนะนำการลงทุนที่ได้รับอนุญาต
-    </p>
+    ข้อมูลราคาและข่าวจริงเพื่อประกอบการตัดสินใจเท่านั้น ไม่ใช่คำแนะนำการลงทุน
   </footer>
 
-  <!-- Price Alert Creation Modal -->
+  <!-- Price Alert Modal -->
   <div class="modal-backdrop hidden" id="alert-modal" role="dialog" aria-modal="true" aria-labelledby="alert-modal-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <div>
-          <h3 id="alert-modal-title">ตั้งแจ้งเตือนราคาแบบ Real-Time</h3>
-          <p class="modal-sub">ระบบจะตรวจสอบราคาอัตโนมัติและส่งแจ้งเตือนทันทีผ่าน SSE</p>
-        </div>
-        <button type="button" class="btn-icon" id="btn-close-alert" aria-label="ปิด">✕</button>
+        <h3 id="alert-modal-title">ตั้งแจ้งเตือนราคา</h3>
+        <button type="button" class="icon-btn" id="btn-close-alert" aria-label="ปิด">✕</button>
       </div>
       <div class="modal-body">
-        <form id="alert-form" class="keys-form">
-          <div class="form-group">
-            <label for="alert-symbol">สัญลักษณ์หุ้น</label>
-            <input type="text" id="alert-symbol" required placeholder="เช่น BDMS.BK หรือ NVDA" />
+        <form id="alert-form" class="modal-form">
+          <div class="field">
+            <label for="alert-symbol">หุ้น</label>
+            <input type="text" id="alert-symbol" required placeholder="BDMS.BK หรือ NVDA" />
           </div>
-          <div class="form-row-2">
-            <div class="form-group">
+          <div class="field-row">
+            <div class="field">
               <label for="alert-condition">เงื่อนไข</label>
-              <select id="alert-condition" class="select-input">
-                <option value="BELOW">ราคาลงมาถึง / ต่ำกว่า (โซนซื้อ)</option>
-                <option value="ABOVE">ราคาขึ้นไปถึง / สูงกว่า (เป้าหมาย)</option>
+              <select id="alert-condition">
+                <option value="BELOW">ลงมาถึง (โซนซื้อ)</option>
+                <option value="ABOVE">ขึ้นไปถึง (เป้าหมาย)</option>
               </select>
             </div>
-            <div class="form-group">
-              <label for="alert-price">ราคาที่ต้องการเตือน</label>
+            <div class="field">
+              <label for="alert-price">ราคา</label>
               <input type="number" step="0.01" id="alert-price" required placeholder="0.00" />
             </div>
           </div>
-          <div class="form-group">
-            <label for="alert-note">บันทึกเพิ่มเติม</label>
-            <input type="text" id="alert-note" placeholder="เช่น เข้าโซนซื้อไม้แรก / ถึงเป้าขายทำกำไร" />
+          <div class="field">
+            <label for="alert-note">บันทึก</label>
+            <input type="text" id="alert-note" placeholder="เช่น เข้าโซนซื้อ" />
           </div>
-          <div class="form-actions">
-            <span id="alert-form-msg" class="save-msg"></span>
-            <button type="submit" class="btn-primary">บันทึกการแจ้งเตือน</button>
+          <div class="modal-actions">
+            <span id="alert-form-msg" class="muted-xs"></span>
+            <button type="submit" class="primary-pill">บันทึก</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <!-- Add Portfolio Position Modal -->
+  <!-- Portfolio Modal -->
   <div class="modal-backdrop hidden" id="portfolio-modal" role="dialog" aria-modal="true" aria-labelledby="portfolio-modal-title">
     <div class="modal-card modal-sm">
       <div class="modal-header">
-        <div>
-          <h3 id="portfolio-modal-title">บันทึกการซื้อเข้าพอร์ต (ติดตาม P&amp;L สด)</h3>
-          <p class="modal-sub">บันทึกลงฐานข้อมูล SQLite และคำนวณกำไร/ขาดทุนตามราคาจริงอัตโนมัติ</p>
-        </div>
-        <button type="button" class="btn-icon" id="btn-close-portfolio" aria-label="ปิด">✕</button>
+        <h3 id="portfolio-modal-title">บันทึกซื้อเข้าพอร์ต</h3>
+        <button type="button" class="icon-btn" id="btn-close-portfolio" aria-label="ปิด">✕</button>
       </div>
       <div class="modal-body">
-        <form id="portfolio-form" class="keys-form">
-          <div class="form-group">
-            <label for="pf-symbol">สัญลักษณ์หุ้น</label>
-            <input type="text" id="pf-symbol" required placeholder="เช่น BDMS.BK หรือ NVDA" />
+        <form id="portfolio-form" class="modal-form">
+          <div class="field">
+            <label for="pf-symbol">หุ้น</label>
+            <input type="text" id="pf-symbol" required />
           </div>
-          <div class="form-row-2">
-            <div class="form-group">
+          <div class="field-row">
+            <div class="field">
               <label for="pf-shares">จำนวนหุ้น</label>
               <input type="number" step="any" id="pf-shares" required value="100" />
             </div>
-            <div class="form-group">
-              <label for="pf-cost">ราคาต้นทุนต่อหุ้น</label>
-              <input type="number" step="0.01" id="pf-cost" required placeholder="0.00" />
+            <div class="field">
+              <label for="pf-cost">ราคาต้นทุน</label>
+              <input type="number" step="0.01" id="pf-cost" required />
             </div>
           </div>
-          <div class="form-row-2">
-            <div class="form-group">
-              <label for="pf-target">ราคาเป้าหมาย (ไม่บังคับ)</label>
-              <input type="number" step="0.01" id="pf-target" placeholder="0.00" />
+          <div class="field-row">
+            <div class="field">
+              <label for="pf-target">เป้าหมาย</label>
+              <input type="number" step="0.01" id="pf-target" />
             </div>
-            <div class="form-group">
-              <label for="pf-stop">จุดตัดขาดทุน (ไม่บังคับ)</label>
-              <input type="number" step="0.01" id="pf-stop" placeholder="0.00" />
+            <div class="field">
+              <label for="pf-stop">ตัดขาดทุน</label>
+              <input type="number" step="0.01" id="pf-stop" />
             </div>
           </div>
-          <div class="form-group">
-            <label for="pf-note">บันทึกแผนเทรด</label>
-            <input type="text" id="pf-note" placeholder="เช่น ซื้อตามสัญญาณ EMA20 + ข่าวบวก" />
+          <div class="field">
+            <label for="pf-note">บันทึก</label>
+            <input type="text" id="pf-note" placeholder="ไม่บังคับ" />
           </div>
-          <div class="form-actions">
-            <span id="pf-form-msg" class="save-msg"></span>
-            <button type="submit" class="btn-primary">บันทึกเข้าพอร์ต</button>
+          <div class="modal-actions">
+            <span id="pf-form-msg" class="muted-xs"></span>
+            <button type="submit" class="primary-pill">บันทึกเข้าพอร์ต</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <!-- API Explorer & Settings Modal -->
+  <!-- API & Settings Modal -->
   <div class="modal-backdrop hidden" id="api-modal" role="dialog" aria-modal="true" aria-labelledby="api-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <div>
-          <h3 id="api-modal-title">REST API, SQLite Database &amp; ตั้งค่า API Keys</h3>
-          <p class="modal-sub">เรียกใช้งานข้อมูลหุ้น พอร์ต แจ้งเตือน และผลวิเคราะห์ผ่าน API ได้โดยตรง</p>
-        </div>
-        <button type="button" class="btn-icon" id="btn-close-api" aria-label="ปิดหน้าต่าง">✕</button>
+        <h3 id="api-modal-title">API &amp; ตั้งค่า</h3>
+        <button type="button" class="icon-btn" id="btn-close-api" aria-label="ปิด">✕</button>
       </div>
-
       <div class="modal-tabs">
-        <button type="button" class="modal-tab active" data-modal-tab="endpoints" id="mtab-endpoints">API Endpoints &amp; ทดสอบสด</button>
-        <button type="button" class="modal-tab" data-modal-tab="keys" id="mtab-keys">API Keys &amp; สถานะ SQLite</button>
+        <button type="button" class="modal-tab active" data-modal-tab="endpoints" id="mtab-endpoints">REST / SSE API</button>
+        <button type="button" class="modal-tab" data-modal-tab="keys" id="mtab-keys">API Keys &amp; ฐานข้อมูล</button>
       </div>
-
-      <!-- Modal Pane 1: Interactive API Explorer -->
       <div class="modal-body" id="mpane-endpoints">
         <div class="endpoint-list" id="api-endpoint-list"></div>
         <div class="api-preview-box">
           <div class="api-preview-head">
-            <span id="api-preview-url" class="num">คลิก “ทดสอบ” ที่ Endpoint ด้านบนเพื่อดู JSON จริง</span>
-            <button type="button" class="btn-ghost-sm" id="btn-copy-curl">คัดลอก curl</button>
+            <span id="api-preview-url" class="num">เลือก Endpoint เพื่อทดสอบ</span>
+            <button type="button" class="text-btn" id="btn-copy-curl">คัดลอก curl</button>
           </div>
-          <pre class="api-json-output" id="api-json-output">{ "status": "พร้อมทดสอบ API" }</pre>
+          <pre class="api-json-output" id="api-json-output">{ "status": "ready" }</pre>
         </div>
       </div>
-
-      <!-- Modal Pane 2: API Key Configuration & DB Status -->
       <div class="modal-body hidden" id="mpane-keys">
         <div class="db-stats-strip" id="db-stats-strip"></div>
         <div class="provider-status-grid" id="provider-status-grid"></div>
-        <form id="api-keys-form" class="keys-form">
-          <div class="form-group">
-            <label for="input-finnhub-key">Finnhub API Key <span class="muted-xs">(ไม่บังคับ — เสริมความเร็วราคา/ข่าวหุ้นสหรัฐ)</span></label>
-            <input type="password" id="input-finnhub-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม หรือกรอกคีย์ใหม่" autocomplete="off" />
+        <form id="api-keys-form" class="modal-form">
+          <div class="field">
+            <label for="input-finnhub-key">Finnhub API Key <span class="muted-xs">(เสริม)</span></label>
+            <input type="password" id="input-finnhub-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม" autocomplete="off" />
           </div>
-          <div class="form-group">
-            <label for="input-gemini-key">Google Gemini API Key <span class="muted-xs">(ไม่บังคับ — สร้างบทวิเคราะห์ภาษาไทยด้วย Gemini 2.5 Flash)</span></label>
-            <input type="password" id="input-gemini-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม หรือกรอกคีย์ใหม่" autocomplete="off" />
+          <div class="field">
+            <label for="input-gemini-key">Google Gemini API Key <span class="muted-xs">(เสริม)</span></label>
+            <input type="password" id="input-gemini-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม" autocomplete="off" />
           </div>
-          <div class="form-group">
-            <label for="input-openai-key">OpenAI API Key <span class="muted-xs">(ไม่บังคับ — สร้างบทวิเคราะห์ภาษาไทยด้วย GPT-4o-mini)</span></label>
-            <input type="password" id="input-openai-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม หรือกรอกคีย์ใหม่" autocomplete="off" />
+          <div class="field">
+            <label for="input-openai-key">OpenAI API Key <span class="muted-xs">(เสริม)</span></label>
+            <input type="password" id="input-openai-key" placeholder="เว้นว่างไว้เพื่อใช้ค่าเดิม" autocomplete="off" />
           </div>
-          <div class="form-group">
-            <label for="input-stream-interval">ความถี่อัปเดตราคา Real-Time (วินาที)</label>
+          <div class="field">
+            <label for="input-stream-interval">อัปเดตราคาสดทุก (วินาที)</label>
             <input type="number" id="input-stream-interval" min="3" max="60" value="8" />
           </div>
-          <div class="form-actions">
-            <span id="keys-save-msg" class="save-msg"></span>
-            <button type="submit" class="btn-primary" id="btn-save-keys">บันทึกการตั้งค่า</button>
+          <div class="modal-actions">
+            <span id="keys-save-msg" class="positive" style="font-size:12px;"></span>
+            <button type="submit" class="primary-pill" id="btn-save-keys">บันทึก</button>
           </div>
         </form>
       </div>

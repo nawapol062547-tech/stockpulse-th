@@ -22,15 +22,15 @@ class StockChartController {
   getPalette(theme) {
     const isLight = theme === 'light';
     return {
-      bg: isLight ? '#f8fafc' : '#0c1015',
-      text: isLight ? '#475569' : '#9aa7b8',
-      grid: isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.05)',
-      border: isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.1)',
+      bg: isLight ? '#f5f6f8' : '#07090c',
+      text: isLight ? '#475569' : '#64748b',
+      grid: isLight ? 'rgba(15, 23, 42, 0.045)' : 'rgba(255, 255, 255, 0.03)',
+      border: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.06)',
       bull: isLight ? '#059669' : '#10b981',
-      bear: isLight ? '#dc2626' : '#ef4444',
-      bullVol: isLight ? 'rgba(5, 150, 105, 0.25)' : 'rgba(16, 185, 129, 0.26)',
-      bearVol: isLight ? 'rgba(220, 38, 38, 0.22)' : 'rgba(239, 68, 68, 0.26)',
-      bb: isLight ? 'rgba(14, 165, 233, 0.55)' : 'rgba(56, 189, 248, 0.45)',
+      bear: isLight ? '#e11d48' : '#f43f5e',
+      bullVol: isLight ? 'rgba(5, 150, 105, 0.22)' : 'rgba(16, 185, 129, 0.22)',
+      bearVol: isLight ? 'rgba(225, 29, 72, 0.2)' : 'rgba(244, 63, 94, 0.22)',
+      bb: isLight ? 'rgba(14, 165, 233, 0.45)' : 'rgba(56, 189, 248, 0.35)',
     };
   }
 

@@ -1,4 +1,4 @@
-/* StockPulse TH Full-Stack Frontend Application (SQLite CRUD + SSE Real-Time Quotes & Alerts + TradingView Charts) */
+/* StockPulse Minimalist Frontend Controller (SQLite CRUD + SSE Real-Time Quotes & Alerts + TradingView Charts) */
 
 const state = {
   market: 'ALL',
@@ -20,7 +20,7 @@ const state = {
 
 let chartCtrl = null;
 
-// ---------- Formatting Helpers ----------
+// ---------- Helpers ----------
 
 function formatPrice(value, currency = 'USD') {
   if (!Number.isFinite(Number(value))) return '—';
@@ -50,17 +50,16 @@ function formatTimeAgo(timestamp) {
   if (!timestamp) return '';
   const diffMin = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
   if (diffMin < 1) return 'เมื่อสักครู่';
-  if (diffMin < 60) return `${diffMin} นาทีที่แล้ว`;
+  if (diffMin < 60) return `${diffMin} น.`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} ชั่วโมงที่แล้ว`;
-  return `${Math.floor(diffHr / 24)} วันที่แล้ว`;
+  if (diffHr < 24) return `${diffHr} ชม.`;
+  return `${Math.floor(diffHr / 24)} วัน`;
 }
 
 function formatClock(timestamp) {
   return new Date(timestamp || Date.now()).toLocaleTimeString('th-TH', {
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
   });
 }
 
@@ -78,7 +77,7 @@ function showToast(message, type = 'info') {
   el.className = `toast ${type === 'alert' ? 'toast-alert' : type === 'error' ? 'toast-error' : ''}`;
   el.textContent = message;
   stack.appendChild(el);
-  setTimeout(() => el.remove(), 4800);
+  setTimeout(() => el.remove(), 4200);
 }
 
 async function apiRequest(url, options = {}) {
@@ -95,7 +94,7 @@ async function apiRequest(url, options = {}) {
 
 const apiGet = (url) => apiRequest(url);
 
-// ---------- Market Overview Tape ----------
+// ---------- Market Indices Strip ----------
 
 async function loadMarketOverview() {
   try {
@@ -117,11 +116,11 @@ async function loadMarketOverview() {
       })
       .join('');
   } catch {
-    // Keep existing tape
+    // Keep existing strip
   }
 }
 
-// ---------- Daily Buy Recommendations & Scanner ----------
+// ---------- Scanner & Recommendations ----------
 
 async function loadTrackedSymbols() {
   try {
@@ -129,17 +128,13 @@ async function loadTrackedSymbols() {
     state.trackedSymbols = new Set((res.data || []).map((s) => s.symbol));
     updateAddScannerButton();
   } catch {
-    // Non-fatal
+    // Ignore
   }
 }
 
 function updateAddScannerButton() {
   const btn = document.getElementById('btn-add-scanner');
-  if (!state.activeSymbol || state.trackedSymbols.has(state.activeSymbol)) {
-    btn.classList.add('hidden');
-  } else {
-    btn.classList.remove('hidden');
-  }
+  btn.classList.toggle('hidden', !state.activeSymbol || state.trackedSymbols.has(state.activeSymbol));
 }
 
 async function addCurrentStockToScanner() {
@@ -164,16 +159,13 @@ async function addCurrentStockToScanner() {
 
 async function loadRecommendations() {
   const listEl = document.getElementById('picks-list');
-  listEl.innerHTML = '<div class="loading-state">กำลังวิเคราะห์หุ้นไทยและสหรัฐจากราคาและข่าวจริง...</div>';
+  listEl.innerHTML = '<div class="empty-msg">กำลังสแกนหุ้น...</div>';
 
   try {
     const res = await apiGet(`/api/recommendations?market=${encodeURIComponent(state.market)}`);
     state.recommendations = res.data || [];
-
     document.getElementById('count-picks').textContent = state.recommendations.length;
-    document.getElementById('picks-updated-at').textContent = `อัปเดตล่าสุด ${formatClock(res.updatedAt)} • ข้อมูลตลาดจริง + SQLite`;
 
-    renderTopHighlights();
     renderPicksList();
     renderWatchlist();
 
@@ -185,47 +177,8 @@ async function loadRecommendations() {
       await selectStock(state.recommendations[0].symbol, state.recommendations[0]);
     }
   } catch (err) {
-    listEl.innerHTML = `<div class="empty-state">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
+    listEl.innerHTML = `<div class="empty-msg">โหลดไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
   }
-}
-
-function renderTopHighlights() {
-  const strip = document.getElementById('top-highlights-strip');
-  const top4 = state.recommendations.slice(0, 4);
-
-  if (!top4.length) {
-    strip.innerHTML = '<div class="empty-state">ไม่พบข้อมูลหุ้นในตลาดที่เลือก</div>';
-    return;
-  }
-
-  strip.innerHTML = top4
-    .map((item) => {
-      const chgCls = item.changePercent >= 0 ? 'positive' : 'negative';
-      const activeCls = item.symbol === state.activeSymbol ? 'active' : '';
-      return `
-        <button type="button" class="highlight-card ${activeCls}" data-select-symbol="${escapeHtml(item.symbol)}">
-          <div class="hl-top">
-            <span class="hl-symbol">${escapeHtml(item.displaySymbol)} <small class="muted-xs">${item.market === 'TH' ? 'SET' : 'US'}</small></span>
-            <span class="hl-score num">${item.signalLabelTh} • ${item.score}</span>
-          </div>
-          <div class="hl-price-row">
-            <strong class="num" data-live-price="${escapeHtml(item.symbol)}">${formatPrice(item.price, item.currency)}</strong>
-            <span class="num ${chgCls}" data-live-chg="${escapeHtml(item.symbol)}">${formatSignedPercent(item.changePercent)}</span>
-            <span class="num positive">เป้า ${formatPrice(item.tradePlan.targetPrice, item.currency)} (+${item.tradePlan.upsidePercent}%)</span>
-          </div>
-          <p class="hl-reason">${escapeHtml(item.headlineReason)}</p>
-        </button>
-      `;
-    })
-    .join('');
-
-  strip.querySelectorAll('[data-select-symbol]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sym = btn.dataset.selectSymbol;
-      const preloaded = state.recommendations.find((r) => r.symbol === sym);
-      selectStock(sym, preloaded);
-    });
-  });
 }
 
 function renderPicksList() {
@@ -240,46 +193,39 @@ function renderPicksList() {
   }
 
   if (!filtered.length) {
-    listEl.innerHTML = '<div class="empty-state">ไม่มีหุ้นที่ตรงกับเงื่อนไขที่เลือก</div>';
+    listEl.innerHTML = '<div class="empty-msg">ไม่มีหุ้นในเงื่อนไขนี้</div>';
     return;
   }
 
-  listEl.innerHTML = filtered.map((item) => renderPickRowHtml(item)).join('');
-  attachPickRowListeners(listEl);
+  listEl.innerHTML = filtered.map(renderMinimalStockRow).join('');
+  attachRowListeners(listEl);
 }
 
-function renderPickRowHtml(item) {
+// Clean 2-line minimal scannable row
+function renderMinimalStockRow(item) {
   const chgCls = item.changePercent >= 0 ? 'positive' : 'negative';
   const activeCls = item.symbol === state.activeSymbol ? 'active' : '';
   return `
-    <button type="button" class="pick-row ${activeCls}" data-select-symbol="${escapeHtml(item.symbol)}">
-      <div class="pick-row-top">
-        <div class="pick-left">
-          <span class="pick-sym">${escapeHtml(item.displaySymbol)}</span>
-          <span class="pick-mkt">${item.market === 'TH' ? 'SET' : 'US'}</span>
+    <button type="button" class="stock-row ${activeCls}" data-select-symbol="${escapeHtml(item.symbol)}">
+      <div class="sr-left">
+        <div class="sr-top">
+          <span class="sr-sym">${escapeHtml(item.displaySymbol)}</span>
+          <span class="sr-score signal-${item.signal}">${item.score}</span>
         </div>
-        <div class="pick-right">
-          <span class="pick-price num" data-live-price="${escapeHtml(item.symbol)}">${formatPrice(item.price, item.currency)}</span>
-          <span class="pick-chg num ${chgCls}" data-live-chg="${escapeHtml(item.symbol)}">${formatSignedPercent(item.changePercent)}</span>
+        <div class="sr-name">${escapeHtml(item.name)}</div>
+      </div>
+      <div class="sr-right">
+        <span class="sr-price num" data-live-price="${escapeHtml(item.symbol)}">${formatPrice(item.price, item.currency)}</span>
+        <div class="sr-meta num">
+          <span class="${chgCls}" data-live-chg="${escapeHtml(item.symbol)}">${formatSignedPercent(item.changePercent)}</span>
+          <span class="muted-xs">เป้า +${item.tradePlan.upsidePercent}%</span>
         </div>
       </div>
-      <div class="pick-row-mid">
-        <span class="pick-name">${escapeHtml(item.name)}</span>
-        <span class="pick-badges">
-          <span class="mini-signal signal-${item.signal}">${escapeHtml(item.signalLabelTh)}</span>
-          <span class="num muted-xs">${item.score}/100</span>
-        </span>
-      </div>
-      <div class="pick-plan-line num">
-        <span>โซนซื้อ ${formatPrice(item.tradePlan.entryLow, item.currency)}–${formatPrice(item.tradePlan.entryHigh, item.currency)}</span>
-        <span class="positive">เป้า ${formatPrice(item.tradePlan.targetPrice, item.currency)} (+${item.tradePlan.upsidePercent}%)</span>
-      </div>
-      <p class="pick-reason">${escapeHtml(item.headlineReason)}</p>
     </button>
   `;
 }
 
-function attachPickRowListeners(container) {
+function attachRowListeners(container) {
   container.querySelectorAll('[data-select-symbol]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sym = btn.dataset.selectSymbol;
@@ -289,11 +235,10 @@ function attachPickRowListeners(container) {
   });
 }
 
-// ---------- Select Stock, Load Chart & Analysis ----------
+// ---------- Select Stock, Chart & Visual Analysis ----------
 
 async function selectStock(symbol, preloadedAnalysis = null) {
   state.activeSymbol = symbol;
-  renderTopHighlights();
   renderPicksList();
   renderWatchlist();
   updateWatchlistStar();
@@ -302,7 +247,7 @@ async function selectStock(symbol, preloadedAnalysis = null) {
   const aiContent = document.getElementById('ai-thesis-content');
   aiContent.classList.add('hidden');
   aiContent.textContent = '';
-  document.getElementById('ai-provider-label').textContent = 'คลิกเพื่อสร้างบทวิเคราะห์สรุปจากข้อมูลและข่าวจริงล่าสุด';
+  document.getElementById('ai-provider-label').textContent = '';
 
   if (preloadedAnalysis) {
     state.activeAnalysis = preloadedAnalysis;
@@ -337,7 +282,7 @@ async function loadChart(symbol, range) {
   try {
     const res = await apiGet(`/api/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range)}`);
     const chartData = res.data;
-    updateStockHeroFromQuote(chartData);
+    updateHeroQuote(chartData);
     chartCtrl.render(chartData, state.activeAnalysis?.tradePlan || null);
   } catch (err) {
     loader.textContent = `โหลดกราฟไม่สำเร็จ: ${err.message}`;
@@ -347,16 +292,14 @@ async function loadChart(symbol, range) {
   loader.classList.add('hidden');
 }
 
-function updateStockHeroFromQuote(q, isLiveTick = false) {
+function updateHeroQuote(q, isLiveTick = false) {
   const priceEl = document.getElementById('active-price');
   const prevPrice = state.lastPrices[q.symbol];
   state.lastPrices[q.symbol] = q.price;
 
   document.getElementById('active-symbol').textContent = q.displaySymbol || q.symbol;
-  document.getElementById('active-market-tag').textContent = q.exchange || (q.market === 'TH' ? 'SET' : 'US');
-  document.getElementById('active-sector-tag').textContent = q.sector || 'หุ้นสามัญ';
-  document.getElementById('active-name').textContent =
-    q.nameEn && q.nameEn !== q.name ? `${q.name} (${q.nameEn})` : q.name;
+  document.getElementById('active-market-tag').textContent = q.market === 'TH' ? 'SET' : q.exchange || 'US';
+  document.getElementById('active-name').textContent = `${q.name}${q.sector ? ` · ${q.sector}` : ''}`;
 
   priceEl.textContent = formatPrice(q.price, q.currency);
   if (isLiveTick && Number.isFinite(prevPrice) && prevPrice !== q.price) {
@@ -368,39 +311,71 @@ function updateStockHeroFromQuote(q, isLiveTick = false) {
   const chgEl = document.getElementById('active-change');
   const sign = q.change >= 0 ? '+' : '';
   chgEl.textContent = `${sign}${Number(q.change).toFixed(2)} (${formatSignedPercent(q.changePercent)})`;
-  chgEl.className = `price-change num ${q.change >= 0 ? 'positive' : 'negative'}`;
+  chgEl.className = `hero-change num ${q.change >= 0 ? 'positive' : 'negative'}`;
 
-  document.getElementById('active-day-range').textContent = `ช่วงวันนี้: ${formatPrice(q.dayLow, q.currency)} – ${formatPrice(q.dayHigh, q.currency)}`;
-  document.getElementById('active-volume').textContent = `วอลุ่ม: ${formatNumber(q.volume)}`;
-  document.getElementById('active-updated-time').textContent = `อัปเดตสด: ${formatClock(q.updatedAt || Date.now())}`;
+  document.getElementById('active-meta-line').textContent =
+    `${formatPrice(q.dayLow, q.currency)} – ${formatPrice(q.dayHigh, q.currency)}  ·  Vol ${formatNumber(q.volume)}`;
 }
 
 function renderAnalysis(a) {
-  updateStockHeroFromQuote(a);
+  updateHeroQuote(a);
+
+  // Score Ring SVG animation
+  const circumference = 2 * Math.PI * 27; // ~169.65
+  const offset = circumference * (1 - Math.max(0, Math.min(100, a.score)) / 100);
+  const arc = document.getElementById('score-ring-arc');
+  arc.style.strokeDashoffset = offset.toFixed(1);
+  arc.style.stroke =
+    a.signal === 'STRONG_BUY' || a.signal === 'BUY'
+      ? 'var(--bull)'
+      : a.signal === 'SELL'
+        ? 'var(--bear)'
+        : 'var(--warn)';
+
+  document.getElementById('active-score').textContent = a.score;
 
   const badge = document.getElementById('active-signal-badge');
   badge.textContent = a.signalLabelTh;
-  badge.className = `signal-badge signal-${a.signal}`;
+  badge.className = `signal-pill signal-${a.signal}`;
+  document.getElementById('plan-rr').textContent = `R:R 1:${a.tradePlan.riskReward}`;
+  document.getElementById('analysis-headline').textContent = a.headlineReason;
 
-  document.getElementById('active-score').textContent = `${a.score}/100`;
-  document.getElementById('analysis-subtitle').textContent = `${a.displaySymbol} • ${a.sector} • วิเคราะห์จากราคาจริงและข่าว ${a.newsSummary.total} รายการ`;
-
+  // Visual Price Map
   const tp = a.tradePlan;
+  document.getElementById('plan-stop-loss').textContent = formatPrice(tp.stopLoss, a.currency);
+  document.getElementById('plan-downside').textContent = `${tp.downsidePercent}%`;
   document.getElementById('plan-entry-zone').textContent = `${formatPrice(tp.entryLow, a.currency)} – ${formatPrice(tp.entryHigh, a.currency)}`;
   document.getElementById('plan-target-price').textContent = formatPrice(tp.targetPrice, a.currency);
-  document.getElementById('plan-upside').textContent = `Upside +${tp.upsidePercent}% จากราคาปัจจุบัน`;
-  document.getElementById('plan-stop-loss').textContent = formatPrice(tp.stopLoss, a.currency);
-  document.getElementById('plan-downside').textContent = `ความเสี่ยง ${tp.downsidePercent}%`;
-  document.getElementById('plan-rr').textContent = `1 : ${tp.riskReward}`;
+  document.getElementById('plan-upside').textContent = `+${tp.upsidePercent}%`;
 
   const toneText =
     a.newsSummary.positive > a.newsSummary.negative
-      ? `ข่าวบวกนำ (${a.newsSummary.positive} บวก / ${a.newsSummary.negative} ลบ)`
+      ? `ข่าวบวก (${a.newsSummary.positive}/${a.newsSummary.total})`
       : a.newsSummary.negative > a.newsSummary.positive
-        ? `ข่าวลบกดดัน (${a.newsSummary.negative} ลบ / ${a.newsSummary.positive} บวก)`
-        : `ข่าวทรงตัว (${a.newsSummary.total} ข่าวล่าสุด)`;
+        ? `ข่าวลบ (${a.newsSummary.negative}/${a.newsSummary.total})`
+        : `ข่าวทรงตัว (${a.newsSummary.total})`;
   document.getElementById('plan-news-tone').textContent = toneText;
 
+  // Compute positions along visual StopLoss → Target track
+  const minVal = Math.min(tp.stopLoss, a.price) * 0.99;
+  const maxVal = Math.max(tp.targetPrice, a.price) * 1.01;
+  const span = Math.max(0.01, maxVal - minVal);
+  const pct = (v) => Math.max(2, Math.min(98, ((v - minVal) / span) * 100));
+
+  const buyLeft = pct(tp.entryLow);
+  const buyWidth = Math.max(5, pct(tp.entryHigh) - buyLeft);
+  document.getElementById('vt-zone-buy').style.left = `${buyLeft.toFixed(1)}%`;
+  document.getElementById('vt-zone-buy').style.width = `${buyWidth.toFixed(1)}%`;
+  document.getElementById('vt-marker-now').style.left = `${pct(a.price).toFixed(1)}%`;
+
+  // Concise Signal Points (Bullish + Risk together with clean color dots)
+  const pointsHtml = [
+    ...(a.reasons || []).slice(0, 3).map((r) => `<div class="signal-point"><span class="pt-dot bull"></span><span>${escapeHtml(r)}</span></div>`),
+    ...(a.risks || []).slice(0, 1).map((r) => `<div class="signal-point"><span class="pt-dot warn"></span><span>${escapeHtml(r)}</span></div>`),
+  ].join('');
+  document.getElementById('reasons-list').innerHTML = pointsHtml || '<div class="empty-msg">ไม่มีข้อมูลสัญญาณ</div>';
+
+  // Technical tab
   const sb = a.scoreBreakdown;
   document.getElementById('score-trend').textContent = `${sb.trend}/30`;
   document.getElementById('bar-trend').style.width = `${(sb.trend / 30) * 100}%`;
@@ -411,27 +386,20 @@ function renderAnalysis(a) {
   document.getElementById('score-news').textContent = `${sb.news}/25`;
   document.getElementById('bar-news').style.width = `${(sb.news / 25) * 100}%`;
 
-  document.getElementById('reasons-list').innerHTML =
-    (a.reasons || []).map((r) => `<li>${escapeHtml(r)}</li>`).join('') || '<li class="muted">ยังไม่มีสัญญาณบวกที่ชัดเจน</li>';
-
-  document.getElementById('risks-list').innerHTML = (a.risks || []).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
-
   const t = a.technicals;
   document.getElementById('tech-ema20').textContent = formatPrice(t.ema20, a.currency);
   document.getElementById('tech-ema50').textContent = formatPrice(t.ema50, a.currency);
-  const rsiEl = document.getElementById('tech-rsi');
-  rsiEl.textContent = t.rsi14.toFixed(1);
-  rsiEl.className = `num ${t.rsi14 >= 70 ? 'negative' : t.rsi14 <= 35 ? 'positive' : ''}`;
+  document.getElementById('tech-rsi').textContent = t.rsi14.toFixed(1);
   document.getElementById('tech-macd').textContent = `${t.macd >= 0 ? '+' : ''}${t.macd.toFixed(2)}`;
   document.getElementById('tech-vol-ratio').textContent = `${t.volumeRatio.toFixed(2)}x`;
   document.getElementById('tech-sr').textContent = `${formatPrice(t.support20, a.currency)} / ${formatPrice(t.resistance20, a.currency)}`;
 
-  document.getElementById('stock-news-symbol').textContent = a.displaySymbol;
-  const stockNewsEl = document.getElementById('stock-news-list');
+  // Stock news tab
   const items = a.newsSummary.items || [];
-  stockNewsEl.innerHTML = items.length
-    ? items.map(renderNewsCardHtml).join('')
-    : '<p class="muted">ยังไม่พบข่าวล่าสุดเฉพาะหุ้นตัวนี้</p>';
+  document.getElementById('stock-news-count').textContent = items.length ? `(${items.length})` : '';
+  document.getElementById('stock-news-list').innerHTML = items.length
+    ? items.map(renderMinimalNewsItem).join('')
+    : '<div class="empty-msg">ยังไม่มีข่าวล่าสุดของหุ้นนี้</div>';
 }
 
 async function generateAiThesis() {
@@ -441,29 +409,29 @@ async function generateAiThesis() {
   const providerEl = document.getElementById('ai-provider-label');
 
   btn.disabled = true;
-  btn.textContent = 'กำลังวิเคราะห์...';
+  btn.textContent = 'กำลังสรุป...';
 
   try {
     const res = await apiGet(`/api/analyze/${encodeURIComponent(state.activeSymbol)}?ai=1`);
     const thesis = res.data.aiThesis;
     if (thesis) {
-      providerEl.textContent = `แหล่งวิเคราะห์: ${thesis.provider}`;
+      providerEl.textContent = thesis.provider;
       contentEl.textContent = thesis.text;
       contentEl.classList.remove('hidden');
     }
   } catch (err) {
-    providerEl.textContent = `เกิดข้อผิดพลาด: ${err.message}`;
+    providerEl.textContent = err.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'วิเคราะห์เจาะลึก';
+    btn.textContent = '✦ ให้ AI สรุปบทวิเคราะห์สั้นๆ';
   }
 }
 
-// ---------- Market News Feed ----------
+// ---------- News ----------
 
 async function loadMarketNews() {
   const feedEl = document.getElementById('market-news-list');
-  feedEl.innerHTML = '<div class="loading-state">กำลังโหลดข่าวหุ้นล่าสุด...</div>';
+  feedEl.innerHTML = '<div class="empty-msg">กำลังโหลดข่าว...</div>';
 
   try {
     const res = await apiGet(`/api/news?market=${encodeURIComponent(state.market)}&limit=30`);
@@ -471,7 +439,7 @@ async function loadMarketNews() {
     document.getElementById('count-news').textContent = state.marketNews.length;
     renderMarketNews();
   } catch (err) {
-    feedEl.innerHTML = `<div class="empty-state">โหลดข่าวไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
+    feedEl.innerHTML = `<div class="empty-msg">${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -481,29 +449,25 @@ function renderMarketNews() {
   const filtered = filter === 'ALL' ? state.marketNews : state.marketNews.filter((n) => n.sentiment === filter);
 
   feedEl.innerHTML = filtered.length
-    ? filtered.map(renderNewsCardHtml).join('')
-    : '<div class="empty-state">ไม่มีข่าวที่ตรงกับตัวกรอง</div>';
+    ? filtered.map(renderMinimalNewsItem).join('')
+    : '<div class="empty-msg">ไม่มีข่าวในหมวดนี้</div>';
 }
 
-function renderNewsCardHtml(item) {
-  const tickersHtml = (item.relatedSymbols || [])
-    .slice(0, 4)
-    .map((t) => `<span class="ticker-chip">${escapeHtml(t.replace(/\.BK$/i, ''))}</span>`)
-    .join('');
-
+function renderMinimalNewsItem(item) {
   return `
-    <a class="news-card" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
-      <div class="news-meta">
-        <span>${escapeHtml(item.source)} • ${formatTimeAgo(item.publishedAt)}</span>
-        <span class="sentiment-tag sentiment-${escapeHtml(item.sentiment)}">${escapeHtml(item.sentimentLabelTh)}</span>
+    <a class="news-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+      <div class="news-head">
+        <span class="sent-dot ${escapeHtml(item.sentiment)}" title="${escapeHtml(item.sentimentLabelTh)}"></span>
+        <span>${escapeHtml(item.source)}</span>
+        <span>·</span>
+        <span>${formatTimeAgo(item.publishedAt)}</span>
       </div>
-      <p class="news-title">${escapeHtml(item.title)}</p>
-      ${tickersHtml ? `<div class="news-tickers">${tickersHtml}</div>` : ''}
+      <p class="news-headline">${escapeHtml(item.title)}</p>
     </a>
   `;
 }
 
-// ---------- SQLite Synced Watchlist ----------
+// ---------- Watchlist (SQLite) ----------
 
 async function loadWatchlist() {
   try {
@@ -512,7 +476,7 @@ async function loadWatchlist() {
     updateWatchlistStar();
     renderWatchlist();
   } catch {
-    // Non-fatal
+    // Ignore
   }
 }
 
@@ -534,7 +498,7 @@ async function toggleWatchlist() {
     state.watchlist = (res.data || []).map((w) => w.symbol);
     updateWatchlistStar();
     renderWatchlist();
-    showToast(saved ? `ลบ ${state.activeSymbol} ออกจาก Watchlist แล้ว` : `บันทึก ${state.activeSymbol} ลง Watchlist (SQLite) แล้ว`);
+    showToast(saved ? `ลบ ${state.activeSymbol} ออกจากรายการติดตาม` : `เพิ่ม ${state.activeSymbol} ในรายการติดตามแล้ว`);
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -545,32 +509,30 @@ function renderWatchlist() {
   document.getElementById('count-watchlist').textContent = state.watchlist.length;
 
   if (!state.watchlist.length) {
-    el.innerHTML = '<div class="empty-state">ยังไม่มีหุ้นใน Watchlist</div>';
+    el.innerHTML = '<div class="empty-msg">กดดาว ☆ เพื่อบันทึกหุ้นที่สนใจ</div>';
     return;
   }
 
   el.innerHTML = state.watchlist
     .map((sym) => {
       const found = state.recommendations.find((r) => r.symbol === sym);
-      if (found) return renderPickRowHtml(found);
+      if (found) return renderMinimalStockRow(found);
       return `
-        <button type="button" class="pick-row ${sym === state.activeSymbol ? 'active' : ''}" data-select-symbol="${escapeHtml(sym)}">
-          <div class="pick-row-top">
-            <div class="pick-left">
-              <span class="pick-sym">${escapeHtml(sym.replace(/\.BK$/i, ''))}</span>
-              <span class="pick-mkt">${sym.endsWith('.BK') ? 'SET' : 'US'}</span>
-            </div>
-            <span class="muted-xs">คลิกเพื่อวิเคราะห์</span>
+        <button type="button" class="stock-row ${sym === state.activeSymbol ? 'active' : ''}" data-select-symbol="${escapeHtml(sym)}">
+          <div class="sr-left">
+            <div class="sr-top"><span class="sr-sym">${escapeHtml(sym.replace(/\.BK$/i, ''))}</span></div>
+            <div class="sr-name">${sym.endsWith('.BK') ? 'SET' : 'US'}</div>
           </div>
+          <div class="sr-right"><span class="muted-xs">ดูกราฟ</span></div>
         </button>
       `;
     })
     .join('');
 
-  attachPickRowListeners(el);
+  attachRowListeners(el);
 }
 
-// ---------- SQLite Portfolio & Real-Time Alerts ----------
+// ---------- Portfolio & Alerts (SQLite) ----------
 
 async function loadPortfolioAndAlerts() {
   try {
@@ -582,7 +544,7 @@ async function loadPortfolioAndAlerts() {
     renderPortfolio();
     renderAlerts();
   } catch {
-    // Non-fatal
+    // Ignore
   }
 }
 
@@ -600,7 +562,7 @@ function renderPortfolio() {
 
   const el = document.getElementById('portfolio-list');
   if (!state.portfolio.length) {
-    el.innerHTML = '<div class="empty-state">ยังไม่มีรายการในพอร์ต กด “+ บันทึกเข้าพอร์ต” เพื่อติดตามกำไร/ขาดทุน Real-Time</div>';
+    el.innerHTML = '<div class="empty-msg">ยังไม่มีหุ้นในพอร์ต</div>';
     return;
   }
 
@@ -610,23 +572,20 @@ function renderPortfolio() {
       const sign = p.pnl >= 0 ? '+' : '';
       return `
         <div class="pf-row">
-          <div class="pf-row-top">
-            <button type="button" class="btn-ghost-sm num" data-jump-sym="${escapeHtml(p.symbol)}">${escapeHtml(p.displaySymbol)} × ${p.shares}</button>
-            <div class="num ${cls}" style="font-weight:600;font-size:13px;">${sign}${formatPrice(p.pnl, p.currency)} (${sign}${p.pnlPercent}%)</div>
+          <div class="pf-top">
+            <button type="button" class="text-btn num" style="color:var(--text);font-weight:700;" data-jump-sym="${escapeHtml(p.symbol)}">${escapeHtml(p.displaySymbol)} × ${p.shares}</button>
+            <strong class="num ${cls}" style="font-size:13px;">${sign}${formatPrice(p.pnl, p.currency)} (${sign}${p.pnlPercent}%)</strong>
           </div>
-          <div class="pf-row-meta num">
-            <span>ทุน ${formatPrice(p.avgCost, p.currency)} → สด ${formatPrice(p.currentPrice, p.currency)}</span>
-            <button type="button" class="btn-del-xs" data-del-pos="${p.id}">ลบ</button>
+          <div class="pf-meta num">
+            <span>${formatPrice(p.avgCost, p.currency)} → ${formatPrice(p.currentPrice, p.currency)}</span>
+            <button type="button" class="del-btn" data-del-pos="${p.id}">ลบ</button>
           </div>
-          ${p.note ? `<div class="muted-xs">${escapeHtml(p.note)}</div>` : ''}
         </div>
       `;
     })
     .join('');
 
-  el.querySelectorAll('[data-jump-sym]').forEach((b) =>
-    b.addEventListener('click', () => selectStock(b.dataset.jumpSym))
-  );
+  el.querySelectorAll('[data-jump-sym]').forEach((b) => b.addEventListener('click', () => selectStock(b.dataset.jumpSym)));
   el.querySelectorAll('[data-del-pos]').forEach((b) =>
     b.addEventListener('click', async () => {
       await apiRequest(`/api/portfolio/${b.dataset.delPos}`, { method: 'DELETE' });
@@ -639,25 +598,23 @@ function renderPortfolio() {
 function renderAlerts() {
   const el = document.getElementById('alerts-list');
   if (!state.alerts.length) {
-    el.innerHTML = '<div class="empty-state">ยังไม่มีการตั้งเตือนราคา</div>';
+    el.innerHTML = '<div class="empty-msg">ยังไม่มีการตั้งเตือน</div>';
     return;
   }
 
   el.innerHTML = state.alerts
     .map((a) => {
       const cur = a.symbol.endsWith('.BK') ? 'THB' : 'USD';
-      const condText = a.condition === 'BELOW' ? '≤ โซนซื้อ' : '≥ เป้าหมาย';
-      const statusCls = a.status === 'TRIGGERED' ? 'sentiment-positive' : 'sentiment-neutral';
-      const statusText = a.status === 'TRIGGERED' ? `ถึงเป้าแล้ว (${formatPrice(a.triggeredPrice, cur)})` : 'กำลังเฝ้าราคา';
+      const cond = a.condition === 'BELOW' ? '≤' : '≥';
       return `
         <div class="alert-row">
-          <div class="alert-row-top">
-            <strong class="num">${escapeHtml(a.symbol.replace(/\.BK$/i, ''))} ${condText} ${formatPrice(a.targetPrice, cur)}</strong>
-            <span class="sentiment-tag ${statusCls}">${statusText}</span>
+          <div class="pf-top">
+            <strong class="num" style="font-size:13px;">${escapeHtml(a.symbol.replace(/\.BK$/i, ''))} ${cond} ${formatPrice(a.targetPrice, cur)}</strong>
+            <span class="${a.status === 'TRIGGERED' ? 'positive' : 'muted-xs'}" style="font-size:11.5px;">${a.status === 'TRIGGERED' ? 'ถึงเป้าแล้ว' : 'เฝ้าราคา'}</span>
           </div>
-          <div class="alert-row-meta">
-            <span>${escapeHtml(a.note || 'แจ้งเตือนราคาอัตโนมัติ')}</span>
-            <button type="button" class="btn-del-xs" data-del-alert="${a.id}">ลบ</button>
+          <div class="pf-meta">
+            <span>${escapeHtml(a.note || 'แจ้งเตือนราคา')}</span>
+            <button type="button" class="del-btn" data-del-alert="${a.id}">ลบ</button>
           </div>
         </div>
       `;
@@ -688,12 +645,12 @@ function openPortfolioModal() {
   document.getElementById('pf-cost').value = a?.price || '';
   document.getElementById('pf-target').value = a?.tradePlan?.targetPrice || '';
   document.getElementById('pf-stop').value = a?.tradePlan?.stopLoss || '';
-  document.getElementById('pf-note').value = a ? `สัญญาณ ${a.signalLabelTh} (${a.score}/100)` : '';
+  document.getElementById('pf-note').value = '';
   document.getElementById('pf-form-msg').textContent = '';
   document.getElementById('portfolio-modal').classList.remove('hidden');
 }
 
-// ---------- Real-Time SSE Price & Alert Streaming ----------
+// ---------- SSE Real-Time Stream ----------
 
 function connectLiveStream() {
   if (state.eventSource) {
@@ -709,13 +666,12 @@ function connectLiveStream() {
 
   const dot = document.getElementById('stream-dot');
   const txt = document.getElementById('stream-text');
-
   const es = new EventSource(`/api/stream?symbols=${encodeURIComponent(streamSymbols.join(','))}`);
   state.eventSource = es;
 
   es.onopen = () => {
     dot.classList.remove('offline');
-    txt.textContent = 'สตรีมราคาสด';
+    txt.textContent = 'สด';
   };
 
   es.addEventListener('quotes', (event) => {
@@ -727,17 +683,17 @@ function connectLiveStream() {
         });
         document.querySelectorAll(`[data-live-chg="${CSS.escape(q.symbol)}"]`).forEach((el) => {
           el.textContent = formatSignedPercent(q.changePercent);
-          el.className = `pick-chg num ${q.changePercent >= 0 ? 'positive' : 'negative'}`;
+          el.className = q.changePercent >= 0 ? 'positive' : 'negative';
         });
 
         if (q.symbol === state.activeSymbol) {
-          updateStockHeroFromQuote(q, true);
+          updateHeroQuote(q, true);
           chartCtrl?.updateLiveQuote(q);
         }
       }
-      txt.textContent = `สด ${formatClock(payload.timestamp)}`;
+      txt.textContent = formatClock(payload.timestamp);
     } catch {
-      // Ignore malformed chunk
+      // Ignore
     }
   });
 
@@ -746,10 +702,7 @@ function connectLiveStream() {
       const payload = JSON.parse(event.data);
       for (const hit of payload.alerts || []) {
         const cur = hit.symbol.endsWith('.BK') ? 'THB' : 'USD';
-        showToast(
-          `แจ้งเตือนราคา! ${hit.symbol} แตะ ${formatPrice(hit.triggeredPrice, cur)} (${hit.note || hit.condition})`,
-          'alert'
-        );
+        showToast(`แจ้งเตือน! ${hit.symbol} แตะ ${formatPrice(hit.triggeredPrice, cur)}`, 'alert');
       }
       loadPortfolioAndAlerts();
     } catch {
@@ -759,11 +712,11 @@ function connectLiveStream() {
 
   es.onerror = () => {
     dot.classList.add('offline');
-    txt.textContent = 'กำลังเชื่อมต่อใหม่...';
+    txt.textContent = '...';
   };
 }
 
-// ---------- Search Autocomplete ----------
+// ---------- Search ----------
 
 let searchTimer = null;
 
@@ -783,50 +736,46 @@ function initSearch() {
       try {
         const res = await apiGet(`/api/search?q=${encodeURIComponent(q)}`);
         const items = res.data || [];
-        if (!items.length) {
-          dropdown.innerHTML = '<div class="empty-state">ไม่พบหุ้นที่ค้นหา (สำหรับหุ้นไทยลองเติม .BK เช่น SCB.BK)</div>';
-        } else {
-          dropdown.innerHTML = items
-            .map(
-              (item) => `
+        dropdown.innerHTML = items.length
+          ? items
+              .map(
+                (item) => `
               <div class="search-item" data-search-sym="${escapeHtml(item.symbol)}" role="option">
-                <div>
+                <div style="min-width:0">
                   <div class="search-item-sym">${escapeHtml(item.symbol)}</div>
                   <div class="search-item-name">${escapeHtml(item.name)}</div>
                 </div>
-                <span class="pick-mkt">${escapeHtml(item.exchange || item.market)}</span>
+                <span class="subtle-tag">${escapeHtml(item.market)}</span>
               </div>
             `
-            )
-            .join('');
+              )
+              .join('')
+          : '<div class="empty-msg">ไม่พบหุ้น (หุ้นไทยเติม .BK)</div>';
 
-          dropdown.querySelectorAll('[data-search-sym]').forEach((el) => {
-            el.addEventListener('click', () => {
-              const sym = el.dataset.searchSym;
-              input.value = '';
-              dropdown.classList.add('hidden');
-              selectStock(sym);
-            });
+        dropdown.querySelectorAll('[data-search-sym]').forEach((el) => {
+          el.addEventListener('click', () => {
+            input.value = '';
+            dropdown.classList.add('hidden');
+            selectStock(el.dataset.searchSym);
           });
-        }
+        });
         dropdown.classList.remove('hidden');
       } catch {
         dropdown.classList.add('hidden');
       }
-    }, 280);
+    }, 260);
   });
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.search-wrapper')) dropdown.classList.add('hidden');
+    if (!e.target.closest('.popover-wrap')) document.getElementById('indicators-popover').classList.add('hidden');
   });
 }
 
-// ---------- API Explorer & Settings Modal ----------
+// ---------- API Modal ----------
 
 async function openApiModal() {
-  const modal = document.getElementById('api-modal');
-  modal.classList.remove('hidden');
-
+  document.getElementById('api-modal').classList.remove('hidden');
   try {
     const res = await apiGet('/api/config');
     state.endpoints = res.endpoints || [];
@@ -840,12 +789,11 @@ async function openApiModal() {
 }
 
 function renderDbStats(dbStats) {
-  const el = document.getElementById('db-stats-strip');
   if (!dbStats) return;
-  el.innerHTML = `
-    <div class="db-stat-box"><span>หุ้นในเครื่องสแกน (SQLite)</span><strong class="num">${dbStats.trackedStocks} ตัว</strong></div>
-    <div class="db-stat-box"><span>พอร์ต / แจ้งเตือน</span><strong class="num">${dbStats.portfolioPositions} / ${dbStats.activeAlerts} รายการ</strong></div>
-    <div class="db-stat-box"><span>ประวัติวิเคราะห์ที่บันทึก</span><strong class="num">${dbStats.historySnapshots} รายการ</strong></div>
+  document.getElementById('db-stats-strip').innerHTML = `
+    <div class="db-stat-box"><span>หุ้นในสแกนเนอร์</span><strong class="num">${dbStats.trackedStocks} ตัว</strong></div>
+    <div class="db-stat-box"><span>พอร์ต / แจ้งเตือน</span><strong class="num">${dbStats.portfolioPositions} / ${dbStats.activeAlerts}</strong></div>
+    <div class="db-stat-box"><span>ประวัติวิเคราะห์</span><strong class="num">${dbStats.historySnapshots}</strong></div>
   `;
 }
 
@@ -855,14 +803,14 @@ function renderApiEndpoints() {
     .map(
       (ep) => `
       <div class="endpoint-item">
-        <div class="ep-info">
+        <div>
           <div class="ep-path-row">
             <span class="http-badge">${escapeHtml(ep.method)}</span>
             <code class="ep-path">${escapeHtml(ep.path)}</code>
           </div>
           <p class="ep-desc">${escapeHtml(ep.description)}</p>
         </div>
-        <button type="button" class="btn-outline" data-test-endpoint="${escapeHtml(ep.path)}">ทดสอบ</button>
+        <button type="button" class="ghost-pill" data-test-endpoint="${escapeHtml(ep.path)}">ทดสอบ</button>
       </div>
     `
     )
@@ -875,66 +823,39 @@ function renderApiEndpoints() {
 
 async function testEndpoint(epPath) {
   state.lastTestedEndpoint = epPath;
-  const urlLabel = document.getElementById('api-preview-url');
+  document.getElementById('api-preview-url').textContent = `GET ${window.location.origin}${epPath}`;
   const outEl = document.getElementById('api-json-output');
-  urlLabel.textContent = `GET ${window.location.origin}${epPath}`;
 
   if (epPath.startsWith('/api/stream')) {
-    outEl.textContent =
-      'SSE Stream Endpoint (text/event-stream)\nตัวอย่างการใช้งานใน JavaScript:\n\n' +
-      `const es = new EventSource('${window.location.origin}${epPath}');\n` +
-      "es.addEventListener('quotes', (e) => console.log(JSON.parse(e.data)));\n" +
-      "es.addEventListener('alerts', (e) => console.log('ALERT:', JSON.parse(e.data)));";
+    outEl.textContent = `const es = new EventSource('${window.location.origin}${epPath}');\nes.addEventListener('quotes', (e) => console.log(JSON.parse(e.data)));`;
     return;
   }
 
   outEl.textContent = 'กำลังเรียก API...';
   try {
     const res = await fetch(epPath);
-    const json = await res.json();
-    const formatted = JSON.stringify(json, null, 2);
-    outEl.textContent = formatted.length > 5000 ? `${formatted.slice(0, 5000)}\n... (ตัดบางส่วนเพื่อความกระชับ)` : formatted;
+    const formatted = JSON.stringify(await res.json(), null, 2);
+    outEl.textContent = formatted.length > 4500 ? `${formatted.slice(0, 4500)}\n...` : formatted;
   } catch (err) {
     outEl.textContent = `Error: ${err.message}`;
   }
 }
 
 function renderProviderStatus(cfg) {
-  const grid = document.getElementById('provider-status-grid');
-  const providers = cfg?.providers || {};
+  const p = cfg?.providers || {};
   const entries = [
-    { label: providers.yahooFinance?.label || 'Yahoo Finance', active: true, badge: 'ใช้งานอยู่ (ฟรี)' },
-    { label: providers.googleNewsRss?.label || 'Google News RSS', active: true, badge: 'ใช้งานอยู่ (ฟรี)' },
-    {
-      label: providers.finnhub?.label || 'Finnhub API',
-      active: Boolean(providers.finnhub?.configured),
-      badge: providers.finnhub?.configured ? `เชื่อมต่อแล้ว (${providers.finnhub.masked})` : 'ยังไม่ใส่คีย์ (เสริม)',
-    },
-    {
-      label: providers.gemini?.label || 'Gemini API',
-      active: Boolean(providers.gemini?.configured),
-      badge: providers.gemini?.configured ? `เชื่อมต่อแล้ว (${providers.gemini.masked})` : 'ยังไม่ใส่คีย์ (เสริม)',
-    },
-    {
-      label: providers.openai?.label || 'OpenAI API',
-      active: Boolean(providers.openai?.configured),
-      badge: providers.openai?.configured ? `เชื่อมต่อแล้ว (${providers.openai.masked})` : 'ยังไม่ใส่คีย์ (เสริม)',
-    },
+    { label: 'Yahoo Finance (ฟรี)', active: true, badge: 'พร้อมใช้' },
+    { label: 'Google News RSS (ฟรี)', active: true, badge: 'พร้อมใช้' },
+    { label: 'Finnhub API', active: Boolean(p.finnhub?.configured), badge: p.finnhub?.configured ? 'เชื่อมแล้ว' : 'เสริม' },
+    { label: 'Gemini API', active: Boolean(p.gemini?.configured), badge: p.gemini?.configured ? 'เชื่อมแล้ว' : 'เสริม' },
+    { label: 'OpenAI API', active: Boolean(p.openai?.configured), badge: p.openai?.configured ? 'เชื่อมแล้ว' : 'เสริม' },
   ];
-
-  grid.innerHTML = entries
-    .map(
-      (item) => `
-      <div class="provider-card">
-        <span>${escapeHtml(item.label)}</span>
-        <span class="status-tag ${item.active ? 'status-active' : 'status-optional'}">${escapeHtml(item.badge)}</span>
-      </div>
-    `
-    )
+  document.getElementById('provider-status-grid').innerHTML = entries
+    .map((e) => `<div class="provider-card"><span>${e.label}</span><span class="${e.active ? 'status-active' : 'status-optional'}">${e.badge}</span></div>`)
     .join('');
 }
 
-// ---------- Theme Management ----------
+// ---------- Theme & Events ----------
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -944,12 +865,10 @@ function applyTheme(theme) {
   chartCtrl?.applyTheme(theme);
 }
 
-// ---------- Event Wiring & Boot ----------
-
 function initEvents() {
-  document.querySelectorAll('#market-switcher .seg-btn').forEach((btn) => {
+  document.querySelectorAll('#market-switcher .pill-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('#market-switcher .seg-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('#market-switcher .pill-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       state.market = btn.dataset.market;
       loadRecommendations();
@@ -966,12 +885,17 @@ function initEvents() {
     });
   });
 
-  document.querySelectorAll('#chart-type-group .mini-seg').forEach((btn) => {
+  document.querySelectorAll('#chart-type-group .mini-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('#chart-type-group .mini-seg').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('#chart-type-group .mini-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       chartCtrl.setChartType(btn.dataset.type);
     });
+  });
+
+  document.getElementById('btn-indicators-menu').addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('indicators-popover').classList.toggle('hidden');
   });
 
   document.getElementById('toggle-ema').addEventListener('change', (e) => chartCtrl.setShowEma(e.target.checked));
@@ -979,19 +903,27 @@ function initEvents() {
   document.getElementById('toggle-levels').addEventListener('change', (e) => chartCtrl.setShowLevels(e.target.checked));
   document.getElementById('toggle-rsi').addEventListener('change', (e) => {
     document.getElementById('rsi-wrapper').classList.toggle('hidden', !e.target.checked);
+    if (e.target.checked && chartCtrl?.lastChartData) {
+      setTimeout(() => chartCtrl.render(chartCtrl.lastChartData, chartCtrl.lastTradePlan), 30);
+    }
   });
   document.getElementById('toggle-macd').addEventListener('change', (e) => {
     document.getElementById('macd-wrapper').classList.toggle('hidden', !e.target.checked);
     if (e.target.checked && chartCtrl?.lastChartData) {
-      setTimeout(() => {
-        chartCtrl.render(chartCtrl.lastChartData, chartCtrl.lastTradePlan);
-      }, 30);
+      setTimeout(() => chartCtrl.render(chartCtrl.lastChartData, chartCtrl.lastTradePlan), 30);
     }
   });
 
-  document.getElementById('btn-toggle-watchlist').addEventListener('click', toggleWatchlist);
-  document.getElementById('btn-add-scanner').addEventListener('click', addCurrentStockToScanner);
-  document.getElementById('btn-generate-ai').addEventListener('click', generateAiThesis);
+  // Detail tabs
+  document.querySelectorAll('.dtab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.dtab;
+      document.querySelectorAll('.dtab').forEach((t) => t.classList.toggle('active', t === tab));
+      ['reasons', 'tech', 'stocknews'].forEach((id) => {
+        document.getElementById(`dpane-${id}`).classList.toggle('hidden', target !== id);
+      });
+    });
+  });
 
   // Rail tabs
   document.querySelectorAll('.rail-tab').forEach((tab) => {
@@ -1008,18 +940,19 @@ function initEvents() {
     });
   });
 
+  document.getElementById('btn-toggle-watchlist').addEventListener('click', toggleWatchlist);
+  document.getElementById('btn-add-scanner').addEventListener('click', addCurrentStockToScanner);
+  document.getElementById('btn-generate-ai').addEventListener('click', generateAiThesis);
   document.getElementById('picks-signal-filter').addEventListener('change', renderPicksList);
   document.getElementById('news-sentiment-filter').addEventListener('change', renderMarketNews);
   document.getElementById('btn-refresh-picks').addEventListener('click', loadRecommendations);
   document.getElementById('btn-refresh-news').addEventListener('click', loadMarketNews);
 
-  // Portfolio & Alert modals
+  // Modals
   document.getElementById('btn-open-alert-modal').addEventListener('click', openAlertModal);
   document.getElementById('btn-rail-add-alert').addEventListener('click', openAlertModal);
   document.getElementById('btn-close-alert').addEventListener('click', () => document.getElementById('alert-modal').classList.add('hidden'));
-  document.getElementById('alert-modal').addEventListener('click', (e) => {
-    if (e.target.id === 'alert-modal') e.target.classList.add('hidden');
-  });
+  document.getElementById('alert-modal').addEventListener('click', (e) => { if (e.target.id === 'alert-modal') e.target.classList.add('hidden'); });
 
   document.getElementById('alert-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1034,7 +967,7 @@ function initEvents() {
         }),
       });
       document.getElementById('alert-modal').classList.add('hidden');
-      showToast('สร้างการแจ้งเตือนราคา (SQLite) แล้ว');
+      showToast('บันทึกการแจ้งเตือนแล้ว');
       loadPortfolioAndAlerts();
       connectLiveStream();
     } catch (err) {
@@ -1045,9 +978,7 @@ function initEvents() {
   document.getElementById('btn-open-portfolio-modal').addEventListener('click', openPortfolioModal);
   document.getElementById('btn-rail-add-pos').addEventListener('click', openPortfolioModal);
   document.getElementById('btn-close-portfolio').addEventListener('click', () => document.getElementById('portfolio-modal').classList.add('hidden'));
-  document.getElementById('portfolio-modal').addEventListener('click', (e) => {
-    if (e.target.id === 'portfolio-modal') e.target.classList.add('hidden');
-  });
+  document.getElementById('portfolio-modal').addEventListener('click', (e) => { if (e.target.id === 'portfolio-modal') e.target.classList.add('hidden'); });
 
   document.getElementById('portfolio-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1064,25 +995,20 @@ function initEvents() {
         }),
       });
       document.getElementById('portfolio-modal').classList.add('hidden');
-      showToast('บันทึกการซื้อเข้าพอร์ต (SQLite) เรียบร้อย');
+      showToast('บันทึกเข้าพอร์ตแล้ว');
       loadPortfolioAndAlerts();
     } catch (err) {
       document.getElementById('pf-form-msg').textContent = err.message;
     }
   });
 
-  // Theme toggle
   document.getElementById('btn-theme-toggle').addEventListener('click', () => {
-    const cur = document.documentElement.getAttribute('data-theme');
-    applyTheme(cur === 'dark' ? 'light' : 'dark');
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
-  // API modal
   document.getElementById('btn-open-api').addEventListener('click', openApiModal);
   document.getElementById('btn-close-api').addEventListener('click', () => document.getElementById('api-modal').classList.add('hidden'));
-  document.getElementById('api-modal').addEventListener('click', (e) => {
-    if (e.target.id === 'api-modal') e.target.classList.add('hidden');
-  });
+  document.getElementById('api-modal').addEventListener('click', (e) => { if (e.target.id === 'api-modal') e.target.classList.add('hidden'); });
 
   document.querySelectorAll('.modal-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -1094,8 +1020,7 @@ function initEvents() {
   });
 
   document.getElementById('btn-copy-curl').addEventListener('click', () => {
-    const cmd = `curl -s "${window.location.origin}${state.lastTestedEndpoint}" | jq`;
-    navigator.clipboard?.writeText(cmd);
+    navigator.clipboard?.writeText(`curl -s "${window.location.origin}${state.lastTestedEndpoint}" | jq`);
     const btn = document.getElementById('btn-copy-curl');
     btn.textContent = 'คัดลอกแล้ว ✓';
     setTimeout(() => (btn.textContent = 'คัดลอก curl'), 1500);
@@ -1103,7 +1028,6 @@ function initEvents() {
 
   document.getElementById('api-keys-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const msgEl = document.getElementById('keys-save-msg');
     const payload = {
       streamIntervalMs: Number(document.getElementById('input-stream-interval').value || 8) * 1000,
     };
@@ -1116,11 +1040,11 @@ function initEvents() {
 
     try {
       const json = await apiRequest('/api/config', { method: 'POST', body: JSON.stringify(payload) });
-      msgEl.textContent = json.message;
+      document.getElementById('keys-save-msg').textContent = json.message;
       renderProviderStatus(json.data);
       connectLiveStream();
     } catch (err) {
-      msgEl.textContent = err.message;
+      document.getElementById('keys-save-msg').textContent = err.message;
     }
   });
 }
@@ -1132,8 +1056,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('macd-chart-container')
   );
 
-  const savedTheme = localStorage.getItem('stockpulse_theme') || 'dark';
-  applyTheme(savedTheme);
+  applyTheme(localStorage.getItem('stockpulse_theme') || 'dark');
   initEvents();
   initSearch();
 
