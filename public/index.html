@@ -29,10 +29,12 @@
           <h1 class="brand-title">StockPulse</h1>
         </div>
 
-        <nav class="pill-switch" id="market-switcher" aria-label="เลือกตลาดหุ้น">
-          <button type="button" class="pill-btn active" data-market="ALL" id="btn-market-all">ทั้งหมด</button>
-          <button type="button" class="pill-btn" data-market="TH" id="btn-market-th">ไทย (SET)</button>
-          <button type="button" class="pill-btn" data-market="US" id="btn-market-us">สหรัฐ (US)</button>
+        <nav class="pill-switch" id="market-switcher" aria-label="เลือกกลุ่มหุ้น">
+          <button type="button" class="pill-btn active" data-market="MAG7" id="btn-market-mag7">7 นางฟ้า</button>
+          <button type="button" class="pill-btn" data-market="SET50" id="btn-market-set50">SET 50</button>
+          <button type="button" class="pill-btn" data-market="SP500" id="btn-market-sp500">S&amp;P 500</button>
+          <button type="button" class="pill-btn" data-market="NDX100" id="btn-market-ndx100">NASDAQ 100</button>
+          <button type="button" class="pill-btn" data-market="ALL" id="btn-market-all">ทั้งหมด</button>
         </nav>
       </div>
 
@@ -46,7 +48,7 @@
             type="text"
             id="stock-search-input"
             class="search-input"
-            placeholder="ค้นหาหุ้น เช่น BDMS, KBANK, NVDA..."
+            placeholder="ค้นหาหุ้น เช่น NVDA, META, BDMS.BK..."
             autocomplete="off"
             aria-label="ค้นหาหุ้น"
           />
@@ -87,7 +89,7 @@
     <!-- Subtle Minimal Market Indices Strip -->
     <div class="indices-strip" aria-label="ดัชนีตลาด">
       <div class="indices-inner" id="market-tape-list">
-        <span class="muted-xs">กำลังโหลดดัชนี...</span>
+        <span class="muted-xs">กำลังโหลดดัชนี SET 50, S&amp;P 500, NASDAQ 100...</span>
       </div>
     </div>
   </header>
@@ -130,6 +132,11 @@
           </div>
 
           <div class="chart-tools">
+            <label class="signal-toggle-pill" title="แสดงจุด BUY / SELL บนกราฟจากข่าวจริงและเทคนิค">
+              <input type="checkbox" id="toggle-signals" checked />
+              <span>จุด Buy / Sell</span>
+            </label>
+
             <div class="mini-switch" id="chart-type-group">
               <button type="button" class="mini-btn active" data-type="candlestick" id="btn-chart-candle">แท่งเทียน</button>
               <button type="button" class="mini-btn" data-type="area" id="btn-chart-area">เส้น</button>
@@ -154,7 +161,7 @@
           <div class="chart-loading" id="chart-loading">กำลังโหลดกราฟ...</div>
         </div>
 
-        <!-- Optional RSI(14) Sub-Chart (Hidden by default for minimal calm look; toggle in Indicators) -->
+        <!-- Optional RSI(14) Sub-Chart -->
         <div class="subchart-wrap hidden" id="rsi-wrapper">
           <div class="subchart-head">
             <span>RSI (14)</span>
@@ -226,15 +233,23 @@
           </div>
         </div>
 
-        <!-- Clean Tabbed Details (Progressive Disclosure — No Wall of Text!) -->
+        <!-- Clean Tabbed Details -->
         <div class="detail-tabs" role="tablist">
-          <button type="button" class="dtab active" data-dtab="reasons" id="dtab-reasons">ทำไมถึงน่าซื้อ</button>
+          <button type="button" class="dtab active" data-dtab="signals" id="dtab-signals">จุด Buy / Sell จากข่าว <span class="num muted-xs" id="signals-count"></span></button>
+          <button type="button" class="dtab" data-dtab="reasons" id="dtab-reasons">ทำไมถึงน่าซื้อ</button>
           <button type="button" class="dtab" data-dtab="tech" id="dtab-tech">ตัวชี้วัดเทคนิค</button>
           <button type="button" class="dtab" data-dtab="stocknews" id="dtab-stocknews">ข่าวหุ้นนี้ <span class="num muted-xs" id="stock-news-count"></span></button>
         </div>
 
+        <!-- Detail Pane 0: Real-News Buy / Sell Points Timeline -->
+        <div class="detail-pane" id="dpane-signals">
+          <div class="signals-list" id="chart-signals-list">
+            <div class="empty-msg">กำลังวิเคราะห์จุด Buy / Sell จากข่าวจริง...</div>
+          </div>
+        </div>
+
         <!-- Detail Pane 1: Concise Reasons + Optional AI Brief -->
-        <div class="detail-pane" id="dpane-reasons">
+        <div class="detail-pane hidden" id="dpane-reasons">
           <div class="signal-points" id="reasons-list"></div>
           <div class="ai-inline">
             <button type="button" class="ghost-pill" id="btn-generate-ai">✦ ให้ AI สรุปบทวิเคราะห์สั้นๆ</button>

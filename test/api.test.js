@@ -126,3 +126,51 @@ test('computeIndicatorSeries calculates EMA20, EMA50, RSI14, Bollinger Bands, an
   assert.ok(series.macdHistogram.length > 25);
   assert.ok(series.bbUpper[0].value > series.bbLower[0].value);
 });
+
+test('Group filtering returns MAG7, SET50, SP500, and NDX100 stocks accurately', async () => {
+  const mag7 = await (await fetch(`${baseUrl}/api/stocks?market=MAG7`)).json();
+  const set50 = await (await fetch(`${baseUrl}/api/stocks?market=SET50`)).json();
+  const sp500 = await (await fetch(`${baseUrl}/api/stocks?market=SP500`)).json();
+  const ndx100 = await (await fetch(`${baseUrl}/api/stocks?market=NDX100`)).json();
+
+  assert.equal(mag7.count, 7);
+  assert.ok(set50.data.some((s) => s.symbol === '^SET50.BK'));
+  assert.ok(sp500.data.some((s) => s.symbol === 'SPY'));
+  assert.ok(ndx100.data.some((s) => s.symbol === 'QQQ'));
+});
+
+test('generateChartBuySellSignals maps real bullish & bearish news to BUY/SELL markers', () => {
+  const { generateChartBuySellSignals } = require('../src/services/analysisService');
+  const baseTs = 1730000000;
+  const candles = Array.from({ length: 40 }, (_, i) => ({
+    time: baseTs + i * 86400,
+    open: 100 + i * 0.2,
+    high: 102 + i * 0.2,
+    low: 99 + i * 0.2,
+    close: 101 + i * 0.2,
+    volume: 1000000,
+  }));
+
+  const news = [
+    {
+      title: 'NVDA profit surges on strong AI demand, analysts upgrade to buy',
+      url: 'https://example.com/1',
+      source: 'Reuters',
+      publishedAt: (baseTs + 35 * 86400) * 1000,
+      sentiment: 'positive',
+      sentimentScore: 0.85,
+    },
+    {
+      title: 'Warning: stock drops sharply after weak outlook and downgrade',
+      url: 'https://example.com/2',
+      source: 'Bloomberg',
+      publishedAt: (baseTs + 28 * 86400) * 1000,
+      sentiment: 'negative',
+      sentimentScore: -0.8,
+    },
+  ];
+
+  const signals = generateChartBuySellSignals(candles, news, 'USD');
+  assert.ok(signals.some((s) => s.type === 'BUY' && s.source.includes('NEWS')));
+  assert.ok(signals.some((s) => s.type === 'SELL' && s.source.includes('NEWS')));
+});

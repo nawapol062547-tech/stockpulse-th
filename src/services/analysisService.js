@@ -578,8 +578,176 @@ async function getDailyRecommendations({ market = 'ALL', limit = 12 } = {}) {
   return analyses.slice(0, limit);
 }
 
+/**
+ * Generates actionable BUY / SELL points on the chart by combining:
+ * 1) Real timestamped news headlines & sentiment mapped directly to chart candles
+ * 2) Technical swing confirmations (EMA20 reclaim/breakdown & RSI oversold/overbought)
+ */
+function generateChartBuySellSignals(candles = [], newsItems = [], currency = 'USD') {
+  if (!candles.length) return [];
+
+  const closes = candles.map((c) => c.close);
+  const ema20Arr = calcEMA(closes, Math.min(20, Math.max(5, Math.floor(candles.length / 3))));
+  const rsiArr = calcRSI(closes, 14);
+  const { histogram: macdHist } = calcMACD(closes);
+
+  const firstTimeMs = candles[0].time * 1000;
+  const lastIdx = candles.length - 1;
+  const signalsByBar = new Map();
+
+  // Helper: map a real news timestamp to the closest visible chart candle
+  function findBarIndexForTimestamp(tsMs) {
+    if (!Number.isFinite(tsMs)) return lastIdx;
+    // If news is newer than latest bar (e.g. after-hours / weekend), attach to latest bar
+    if (tsMs >= candles[lastIdx].time * 1000) return lastIdx;
+    // Ignore news older than visible chart range by > 3 days
+    if (tsMs < firstTimeMs - 3 * 86400000) return -1;
+
+    let bestIdx = lastIdx;
+    let bestDiff = Infinity;
+    for (let i = 0; i < candles.length; i += 1) {
+      const diff = Math.abs(candles[i].time * 1000 - tsMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  // 1. Aggregate real news sentiment per candle bar
+  const barNewsBuckets = new Map();
+  for (const item of newsItems || []) {
+    if (!item || item.sentiment === 'neutral' || Math.abs(item.sentimentScore || 0) < 0.2) continue;
+    const idx = findBarIndexForTimestamp(item.publishedAt);
+    if (idx < 0) continue;
+    if (!barNewsBuckets.has(idx)) barNewsBuckets.set(idx, []);
+    barNewsBuckets.get(idx).push(item);
+  }
+
+  for (const [idx, bucket] of barNewsBuckets.entries()) {
+    const bar = candles[idx];
+    const netScore = bucket.reduce((acc, n) => acc + (n.sentimentScore || 0), 0) / bucket.length;
+    if (Math.abs(netScore) < 0.15) continue;
+
+    // Pick strongest matching headline for this bar
+    const sorted = [...bucket].sort((a, b) => Math.abs(b.sentimentScore) - Math.abs(a.sentimentScore));
+    const topNews = sorted[0];
+    const isBuy = netScore > 0;
+
+    const ema20 = ema20Arr[idx];
+    const rsi = rsiArr[idx];
+    const techAligned = isBuy
+      ? (ema20 == null || bar.close >= ema20 * 0.985) && (rsi == null || rsi < 72)
+      : (ema20 == null || bar.close <= ema20 * 1.015) || (rsi != null && rsi > 66);
+
+    const source = techAligned ? 'NEWS+TECH' : 'NEWS';
+    const confidence = techAligned ? 'สูง' : 'ปานกลาง';
+
+    const reason = isBuy
+      ? techAligned
+        ? `ข่าวบวกจริง (${bucket.length} ข่าว) สอดคล้องแนวโน้มราคาที่ยืนรับได้ (${formatCurrency(bar.close, currency)})`
+        : `มีข่าวบวกเด่นเข้ามากระตุ้น (${bucket.length} ข่าว) น่าจับตาจังหวะเข้าซื้อ`
+      : techAligned
+        ? `ข่าวลบจริง (${bucket.length} ข่าว) กดดันพร้อมสัญญาณเทคนิคอ่อนตัว (${formatCurrency(bar.close, currency)})`
+        : `มีข่าวลบเข้ามากดดัน (${bucket.length} ข่าว) ควรระวังแรงขายทำกำไร`;
+
+    signalsByBar.set(idx, {
+      time: bar.time,
+      type: isBuy ? 'BUY' : 'SELL',
+      source,
+      confidence,
+      price: Number(bar.close.toFixed(2)),
+      label: isBuy ? 'BUY ข่าวบวก' : 'SELL ข่าวลบ',
+      headline: topNews.title,
+      newsUrl: topNews.url,
+      newsSource: topNews.source,
+      publishedAt: topNews.publishedAt,
+      sentimentScore: Number(netScore.toFixed(2)),
+      newsCount: bucket.length,
+      reason,
+    });
+  }
+
+  // 2. Supplement clean technical swing Buy/Sell points across earlier bars (spaced >= 7 bars apart)
+  let lastTechIdx = -10;
+  let lastTechType = null;
+  for (let i = 15; i < candles.length - 1; i += 1) {
+    if (signalsByBar.has(i) || i - lastTechIdx < 7) continue;
+    const bar = candles[i];
+    const prev = candles[i - 1];
+    const ema = ema20Arr[i];
+    const prevEma = ema20Arr[i - 1];
+    const rsi = rsiArr[i];
+    const hist = macdHist[i];
+
+    const bullishReclaim =
+      ema != null &&
+      prevEma != null &&
+      prev.close < prevEma &&
+      bar.close > ema &&
+      bar.close > bar.open &&
+      (rsi == null || rsi < 66);
+    const oversoldBounce = rsi != null && rsiArr[i - 1] != null && rsiArr[i - 1] <= 36 && rsi > rsiArr[i - 1] && bar.close > bar.open;
+
+    const bearishBreak =
+      ema != null &&
+      prevEma != null &&
+      prev.close > prevEma &&
+      bar.close < ema &&
+      bar.close < bar.open &&
+      (hist == null || hist < 0);
+    const overboughtReject = rsi != null && rsiArr[i - 1] != null && rsiArr[i - 1] >= 71 && rsi < rsiArr[i - 1] && bar.close < bar.open;
+
+    if ((bullishReclaim || oversoldBounce) && lastTechType !== 'BUY') {
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'BUY',
+        source: 'TECH',
+        confidence: 'ปานกลาง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'BUY',
+        headline: null,
+        newsUrl: null,
+        newsSource: 'Technical',
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: oversoldBounce
+          ? `จุดรีบาวด์จากเขต Oversold (RSI ${rsi.toFixed(1)}) ที่ ${formatCurrency(bar.close, currency)}`
+          : `ราคาตัดกลับขึ้นยืนเหนือเส้น EMA 20 ที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastTechIdx = i;
+      lastTechType = 'BUY';
+    } else if ((bearishBreak || overboughtReject) && lastTechType !== 'SELL') {
+      signalsByBar.set(i, {
+        time: bar.time,
+        type: 'SELL',
+        source: 'TECH',
+        confidence: 'ปานกลาง',
+        price: Number(bar.close.toFixed(2)),
+        label: 'SELL',
+        headline: null,
+        newsUrl: null,
+        newsSource: 'Technical',
+        publishedAt: bar.time * 1000,
+        sentimentScore: 0,
+        newsCount: 0,
+        reason: overboughtReject
+          ? `จุดพักตัวจากเขต Overbought (RSI ${rsi.toFixed(1)}) ที่ ${formatCurrency(bar.close, currency)}`
+          : `ราคาหลุดต่ำกว่าเส้น EMA 20 พร้อมแรงขายที่ ${formatCurrency(bar.close, currency)}`,
+      });
+      lastTechIdx = i;
+      lastTechType = 'SELL';
+    }
+  }
+
+  return Array.from(signalsByBar.values()).sort((a, b) => a.time - b.time);
+}
+
 module.exports = {
   computeIndicatorSeries,
+  generateChartBuySellSignals,
   analyzeStock,
   generateAiDeepDive,
   getDailyRecommendations,

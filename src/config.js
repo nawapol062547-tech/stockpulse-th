@@ -64,33 +64,41 @@ function getPublicConfig() {
   };
 }
 
-// Curated flagship liquid universe covering both SET (Thailand) and US markets
-// (Users can also search and analyze ANY SET .BK or global stock on demand)
+// Focused universe covering Magnificent 7, SET 50, S&P 500, and NASDAQ 100
 const STOCK_UNIVERSE = [
-  // Thai SET Leaders
-  { symbol: 'PTT.BK', displaySymbol: 'PTT', name: 'ปตท.', nameEn: 'PTT Public Company', market: 'TH', sector: 'พลังงาน', currency: 'THB', newsQuery: 'PTT ปตท หุ้น' },
-  { symbol: 'AOT.BK', displaySymbol: 'AOT', name: 'ท่าอากาศยานไทย', nameEn: 'Airports of Thailand', market: 'TH', sector: 'ขนส่งและท่องเที่ยว', currency: 'THB', newsQuery: 'AOT ท่าอากาศยานไทย หุ้น' },
-  { symbol: 'DELTA.BK', displaySymbol: 'DELTA', name: 'เดลต้า อีเลคโทรนิคส์', nameEn: 'Delta Electronics (Thailand)', market: 'TH', sector: 'อิเล็กทรอนิกส์', currency: 'THB', newsQuery: 'DELTA เดลต้า หุ้น' },
-  { symbol: 'ADVANC.BK', displaySymbol: 'ADVANC', name: 'แอดวานซ์ อินโฟร์ เซอร์วิส', nameEn: 'AIS (Advanced Info Service)', market: 'TH', sector: 'สื่อสาร', currency: 'THB', newsQuery: 'ADVANC AIS หุ้น' },
-  { symbol: 'KBANK.BK', displaySymbol: 'KBANK', name: 'ธนาคารกสิกรไทย', nameEn: 'Kasikornbank', market: 'TH', sector: 'ธนาคาร', currency: 'THB', newsQuery: 'KBANK กสิกรไทย หุ้น' },
-  { symbol: 'BDMS.BK', displaySymbol: 'BDMS', name: 'กรุงเทพดุสิตเวชการ', nameEn: 'Bangkok Dusit Medical', market: 'TH', sector: 'การแพทย์', currency: 'THB', newsQuery: 'BDMS หุ้น' },
+  // Magnificent 7 (7 นางฟ้า) — also members of S&P 500 & NASDAQ 100
+  { symbol: 'NVDA', displaySymbol: 'NVDA', name: 'NVIDIA', nameEn: 'NVIDIA Corporation', market: 'US', sector: '7 นางฟ้า · AI & ชิป', currency: 'USD', newsQuery: 'NVDA Nvidia stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'AAPL', displaySymbol: 'AAPL', name: 'Apple', nameEn: 'Apple Inc.', market: 'US', sector: '7 นางฟ้า · เทคโนโลยี', currency: 'USD', newsQuery: 'AAPL Apple stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'MSFT', displaySymbol: 'MSFT', name: 'Microsoft', nameEn: 'Microsoft Corporation', market: 'US', sector: '7 นางฟ้า · Cloud & AI', currency: 'USD', newsQuery: 'MSFT Microsoft stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'GOOGL', displaySymbol: 'GOOGL', name: 'Alphabet (Google)', nameEn: 'Alphabet Inc.', market: 'US', sector: '7 นางฟ้า · อินเทอร์เน็ต & AI', currency: 'USD', newsQuery: 'GOOGL Google Alphabet stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'AMZN', displaySymbol: 'AMZN', name: 'Amazon', nameEn: 'Amazon.com Inc.', market: 'US', sector: '7 นางฟ้า · Cloud & อีคอมเมิร์ซ', currency: 'USD', newsQuery: 'AMZN Amazon stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'META', displaySymbol: 'META', name: 'Meta Platforms', nameEn: 'Meta Platforms Inc.', market: 'US', sector: '7 นางฟ้า · โซเชียล & AI', currency: 'USD', newsQuery: 'META Facebook stock', groups: ['MAG7', 'SP500', 'NDX100'] },
+  { symbol: 'TSLA', displaySymbol: 'TSLA', name: 'Tesla', nameEn: 'Tesla Inc.', market: 'US', sector: '7 นางฟ้า · EV & AI', currency: 'USD', newsQuery: 'TSLA Tesla stock', groups: ['MAG7', 'SP500', 'NDX100'] },
 
-  // US Market Leaders
-  { symbol: 'NVDA', displaySymbol: 'NVDA', name: 'NVIDIA', nameEn: 'NVIDIA Corporation', market: 'US', sector: 'เซมิคอนดักเตอร์ & AI', currency: 'USD', newsQuery: 'NVDA Nvidia stock' },
-  { symbol: 'AAPL', displaySymbol: 'AAPL', name: 'Apple', nameEn: 'Apple Inc.', market: 'US', sector: 'เทคโนโลยี', currency: 'USD', newsQuery: 'AAPL Apple stock' },
-  { symbol: 'MSFT', displaySymbol: 'MSFT', name: 'Microsoft', nameEn: 'Microsoft Corporation', market: 'US', sector: 'ซอฟต์แวร์ & Cloud', currency: 'USD', newsQuery: 'MSFT Microsoft stock' },
-  { symbol: 'GOOGL', displaySymbol: 'GOOGL', name: 'Alphabet (Google)', nameEn: 'Alphabet Inc.', market: 'US', sector: 'อินเทอร์เน็ต & AI', currency: 'USD', newsQuery: 'GOOGL Alphabet Google stock' },
-  { symbol: 'AMZN', displaySymbol: 'AMZN', name: 'Amazon', nameEn: 'Amazon.com Inc.', market: 'US', sector: 'อีคอมเมิร์ซ & Cloud', currency: 'USD', newsQuery: 'AMZN Amazon stock' },
-  { symbol: 'TSLA', displaySymbol: 'TSLA', name: 'Tesla', nameEn: 'Tesla Inc.', market: 'US', sector: 'ยานยนต์ไฟฟ้า & AI', currency: 'USD', newsQuery: 'TSLA Tesla stock' },
+  // Benchmark Index ETFs & Leaders for S&P 500 & NASDAQ 100
+  { symbol: 'SPY', displaySymbol: 'SPY', name: 'S&P 500 ETF', nameEn: 'SPDR S&P 500 ETF Trust', market: 'US', sector: 'ดัชนี S&P 500', currency: 'USD', newsQuery: 'S&P 500 SPY stock market', groups: ['SP500'] },
+  { symbol: 'QQQ', displaySymbol: 'QQQ', name: 'NASDAQ 100 ETF', nameEn: 'Invesco QQQ Trust (NASDAQ 100)', market: 'US', sector: 'ดัชนี NASDAQ 100', currency: 'USD', newsQuery: 'Nasdaq 100 QQQ tech stocks', groups: ['NDX100'] },
+  { symbol: 'AVGO', displaySymbol: 'AVGO', name: 'Broadcom', nameEn: 'Broadcom Inc.', market: 'US', sector: 'NASDAQ 100 · เซมิคอนดักเตอร์', currency: 'USD', newsQuery: 'AVGO Broadcom stock', groups: ['NDX100', 'SP500'] },
+  { symbol: 'AMD', displaySymbol: 'AMD', name: 'AMD', nameEn: 'Advanced Micro Devices', market: 'US', sector: 'NASDAQ 100 · ชิป & AI', currency: 'USD', newsQuery: 'AMD stock', groups: ['NDX100'] },
+  { symbol: 'LLY', displaySymbol: 'LLY', name: 'Eli Lilly', nameEn: 'Eli Lilly and Company', market: 'US', sector: 'S&P 500 · สุขภาพและยา', currency: 'USD', newsQuery: 'Eli Lilly LLY stock', groups: ['SP500'] },
+
+  // SET 50 (ดัชนี SET 50 + หุ้นตัวนำ SET 50)
+  { symbol: '^SET50.BK', displaySymbol: 'SET50', name: 'ดัชนี SET 50', nameEn: 'SET 50 Index Thailand', market: 'TH', sector: 'ดัชนีหุ้นไทย SET 50', currency: 'THB', newsQuery: 'SET50 หุ้นไทย ตลาดหุ้นไทย', groups: ['SET50'] },
+  { symbol: 'BDMS.BK', displaySymbol: 'BDMS', name: 'กรุงเทพดุสิตเวชการ', nameEn: 'Bangkok Dusit Medical', market: 'TH', sector: 'SET 50 · การแพทย์', currency: 'THB', newsQuery: 'BDMS หุ้น SET50', groups: ['SET50'] },
+  { symbol: 'KBANK.BK', displaySymbol: 'KBANK', name: 'ธนาคารกสิกรไทย', nameEn: 'Kasikornbank', market: 'TH', sector: 'SET 50 · ธนาคาร', currency: 'THB', newsQuery: 'KBANK กสิกรไทย หุ้น', groups: ['SET50'] },
+  { symbol: 'PTT.BK', displaySymbol: 'PTT', name: 'ปตท.', nameEn: 'PTT Public Company', market: 'TH', sector: 'SET 50 · พลังงาน', currency: 'THB', newsQuery: 'PTT ปตท หุ้น', groups: ['SET50'] },
+  { symbol: 'AOT.BK', displaySymbol: 'AOT', name: 'ท่าอากาศยานไทย', nameEn: 'Airports of Thailand', market: 'TH', sector: 'SET 50 · ท่องเที่ยว', currency: 'THB', newsQuery: 'AOT ท่าอากาศยานไทย หุ้น', groups: ['SET50'] },
+  { symbol: 'DELTA.BK', displaySymbol: 'DELTA', name: 'เดลต้า อีเลคโทรนิคส์', nameEn: 'Delta Electronics (Thailand)', market: 'TH', sector: 'SET 50 · อิเล็กทรอนิกส์', currency: 'THB', newsQuery: 'DELTA เดลต้า หุ้น', groups: ['SET50'] },
+  { symbol: 'ADVANC.BK', displaySymbol: 'ADVANC', name: 'แอดวานซ์ อินโฟร์ เซอร์วิส', nameEn: 'AIS (Advanced Info Service)', market: 'TH', sector: 'SET 50 · สื่อสาร', currency: 'THB', newsQuery: 'ADVANC AIS หุ้น', groups: ['SET50'] },
 ];
 
 const MARKET_INDICES = [
-  { symbol: '^SET.BK', label: 'SET Index', market: 'TH' },
-  { symbol: '^GSPC', label: 'S&P 500', market: 'US' },
-  { symbol: '^IXIC', label: 'NASDAQ', market: 'US' },
-  { symbol: '^DJI', label: 'Dow Jones', market: 'US' },
-  { symbol: 'THB=X', label: 'USD/THB', market: 'FX' },
-  { symbol: 'GC=F', label: 'Gold', market: 'COMMODITY' },
+  { symbol: '^SET50.BK', label: 'SET 50', market: 'TH', clickable: true },
+  { symbol: '^GSPC', label: 'S&P 500', market: 'US', clickable: true, chartSymbol: 'SPY' },
+  { symbol: '^NDX', label: 'NASDAQ 100', market: 'US', clickable: true, chartSymbol: 'QQQ' },
+  { symbol: '^SET.BK', label: 'SET Index', market: 'TH', clickable: false },
+  { symbol: 'THB=X', label: 'USD/THB', market: 'FX', clickable: false },
+  { symbol: 'GC=F', label: 'Gold', market: 'COMMODITY', clickable: false },
 ];
 
 // Simple in-memory TTL cache

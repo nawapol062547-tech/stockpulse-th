@@ -12,9 +12,10 @@ const {
   fetchMarketOverview,
   searchSymbols,
 } = require('../services/marketService');
-const { fetchMarketNews } = require('../services/newsService');
+const { fetchMarketNews, fetchSymbolNews } = require('../services/newsService');
 const {
   computeIndicatorSeries,
+  generateChartBuySellSignals,
   analyzeStock,
   getDailyRecommendations,
 } = require('../services/analysisService');
@@ -174,14 +175,40 @@ router.get('/chart/:symbol', async (req, res) => {
   try {
     const range = String(req.query.range || '3mo');
     const interval = req.query.interval ? String(req.query.interval) : undefined;
-    const chart = await fetchChartData(req.params.symbol, range, interval);
+    const [chart, news] = await Promise.all([
+      fetchChartData(req.params.symbol, range, interval),
+      fetchSymbolNews(req.params.symbol, 14).catch(() => []),
+    ]);
     const indicators = computeIndicatorSeries(chart.candles);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency);
     res.json({
       ok: true,
       data: {
         ...chart,
         indicators,
+        signals,
       },
+    });
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err.message });
+  }
+});
+
+router.get('/signals/:symbol', async (req, res) => {
+  try {
+    const range = String(req.query.range || '3mo');
+    const [chart, news] = await Promise.all([
+      fetchChartData(req.params.symbol, range),
+      fetchSymbolNews(req.params.symbol, 14).catch(() => []),
+    ]);
+    const signals = generateChartBuySellSignals(chart.candles, news, chart.currency);
+    res.json({
+      ok: true,
+      symbol: chart.symbol,
+      range,
+      count: signals.length,
+      newsSignalsCount: signals.filter((s) => s.source !== 'TECH').length,
+      data: signals,
     });
   } catch (err) {
     res.status(404).json({ ok: false, error: err.message });

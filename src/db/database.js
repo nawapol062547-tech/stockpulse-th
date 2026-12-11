@@ -21,6 +21,7 @@ db.exec(`
     sector TEXT NOT NULL,
     currency TEXT NOT NULL,
     news_query TEXT NOT NULL,
+    groups TEXT NOT NULL DEFAULT '',
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   );
@@ -72,48 +73,55 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_history_symbol_time ON analysis_history(symbol, created_at DESC);
 `);
 
-function seedDefaults(defaultStocks, defaultWatchlist = ['BDMS.BK', 'KBANK.BK', 'NVDA', 'AAPL']) {
-  const existingCount = db.prepare('SELECT COUNT(*) AS cnt FROM tracked_stocks').get().cnt;
-  if (existingCount === 0) {
-    const stmt = db.prepare(`
-      INSERT OR IGNORE INTO tracked_stocks
-        (symbol, display_symbol, name, name_en, market, sector, currency, news_query, is_default, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `);
-    const now = Date.now();
-    for (const s of defaultStocks) {
-      stmt.run(
-        s.symbol,
-        s.displaySymbol,
-        s.name,
-        s.nameEn,
-        s.market,
-        s.sector,
-        s.currency,
-        s.newsQuery,
-        now
-      );
-    }
+// Safe migration for existing SQLite databases created before v2.1
+try {
+  db.exec("ALTER TABLE tracked_stocks ADD COLUMN groups TEXT NOT NULL DEFAULT ''");
+} catch {
+  // Column already exists
+}
+
+function seedDefaults(defaultStocks, defaultWatchlist = ['NVDA', 'AAPL', 'MSFT', 'BDMS.BK']) {
+  const stmt = db.prepare(`
+    INSERT INTO tracked_stocks
+      (symbol, display_symbol, name, name_en, market, sector, currency, news_query, groups, is_default, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    ON CONFLICT(symbol) DO UPDATE SET
+      groups = excluded.groups,
+      name = excluded.name,
+      name_en = excluded.name_en,
+      sector = excluded.sector,
+      news_query = excluded.news_query
+  `);
+  const now = Date.now();
+  for (const s of defaultStocks) {
+    stmt.run(
+      s.symbol,
+      s.displaySymbol,
+      s.name,
+      s.nameEn,
+      s.market,
+      s.sector,
+      s.currency,
+      s.newsQuery,
+      Array.isArray(s.groups) ? s.groups.join(',') : String(s.groups || ''),
+      now
+    );
   }
 
   const watchCount = db.prepare('SELECT COUNT(*) AS cnt FROM watchlist').get().cnt;
   if (watchCount === 0) {
     const wStmt = db.prepare('INSERT OR IGNORE INTO watchlist (symbol, added_at) VALUES (?, ?)');
-    const now = Date.now();
     defaultWatchlist.forEach((sym, i) => wStmt.run(sym, now - i * 1000));
   }
 }
 
 // ---------- Tracked Scanner Stocks ----------
 
-function listTrackedStocks(market = 'ALL') {
-  const m = String(market || 'ALL').toUpperCase();
-  const rows =
-    m === 'ALL'
-      ? db.prepare('SELECT * FROM tracked_stocks ORDER BY is_default DESC, created_at ASC').all()
-      : db.prepare('SELECT * FROM tracked_stocks WHERE market = ? ORDER BY is_default DESC, created_at ASC').all(m);
+function listTrackedStocks(filter = 'ALL') {
+  const f = String(filter || 'ALL').toUpperCase();
+  const rows = db.prepare('SELECT * FROM tracked_stocks ORDER BY is_default DESC, created_at ASC').all();
 
-  return rows.map((r) => ({
+  const mapped = rows.map((r) => ({
     symbol: r.symbol,
     displaySymbol: r.display_symbol,
     name: r.name,
@@ -122,9 +130,14 @@ function listTrackedStocks(market = 'ALL') {
     sector: r.sector,
     currency: r.currency,
     newsQuery: r.news_query,
+    groups: (r.groups || '').split(',').filter(Boolean),
     isDefault: Boolean(r.is_default),
     createdAt: r.created_at,
   }));
+
+  if (f === 'ALL') return mapped;
+  if (f === 'TH' || f === 'US') return mapped.filter((s) => s.market === f);
+  return mapped.filter((s) => s.groups.includes(f));
 }
 
 function upsertTrackedStock(stock) {
@@ -133,15 +146,19 @@ function upsertTrackedStock(stock) {
   const isTh = sym.endsWith('.BK');
   const display = stock.displaySymbol || sym.replace(/\.BK$/i, '');
   const now = Date.now();
+  const groupsStr = Array.isArray(stock.groups)
+    ? stock.groups.join(',')
+    : stock.groups || (isTh ? 'SET50' : 'SP500');
 
   db.prepare(`
     INSERT INTO tracked_stocks
-      (symbol, display_symbol, name, name_en, market, sector, currency, news_query, is_default, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+      (symbol, display_symbol, name, name_en, market, sector, currency, news_query, groups, is_default, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     ON CONFLICT(symbol) DO UPDATE SET
       name = excluded.name,
       name_en = excluded.name_en,
-      sector = excluded.sector
+      sector = excluded.sector,
+      groups = excluded.groups
   `).run(
     sym,
     display,
@@ -151,6 +168,7 @@ function upsertTrackedStock(stock) {
     stock.sector || (isTh ? 'ตลาดหลักทรัพย์ไทย (SET)' : 'ตลาดหุ้นต่างประเทศ'),
     stock.currency || (isTh ? 'THB' : 'USD'),
     stock.newsQuery || (isTh ? `${display} หุ้น SET` : `${display} stock`),
+    groupsStr,
     now
   );
 

@@ -9,9 +9,11 @@ class StockChartController {
     this.showEma = true;
     this.showBollinger = false;
     this.showLevels = true;
+    this.showSignals = true;
     this.theme = 'dark';
     this.lastChartData = null;
     this.lastTradePlan = null;
+    this.lastSignals = [];
     this.priceLines = [];
     this.lastBar = null;
 
@@ -60,6 +62,7 @@ class StockChartController {
         borderColor: palette.border,
         timeVisible: true,
         secondsVisible: false,
+        rightOffset: 7,
       },
     });
 
@@ -299,6 +302,37 @@ class StockChartController {
     this.applyTradePlanLines(this.lastTradePlan);
   }
 
+  setShowSignals(visible) {
+    this.showSignals = visible;
+    this.applySignalMarkers(this.lastSignals);
+  }
+
+  applySignalMarkers(signals = []) {
+    this.lastSignals = Array.isArray(signals) ? signals : [];
+    if (!this.priceSeries || typeof this.priceSeries.setMarkers !== 'function') return;
+
+    if (!this.showSignals || !this.lastSignals.length) {
+      this.priceSeries.setMarkers([]);
+      return;
+    }
+
+    const markers = this.lastSignals
+      .filter((s) => Number.isFinite(s.time))
+      .sort((a, b) => a.time - b.time)
+      .map((s) => {
+        const isBuy = s.type === 'BUY';
+        return {
+          time: s.time,
+          position: isBuy ? 'belowBar' : 'aboveBar',
+          color: isBuy ? '#10b981' : '#f43f5e',
+          shape: isBuy ? 'arrowUp' : 'arrowDown',
+          text: s.label || (isBuy ? 'BUY' : 'SELL'),
+        };
+      });
+
+    this.priceSeries.setMarkers(markers);
+  }
+
   clearPriceLines() {
     if (!this.priceSeries) return;
     for (const line of this.priceLines) {
@@ -413,6 +447,7 @@ class StockChartController {
     }
 
     this.applyTradePlanLines(tradePlan || this.lastTradePlan);
+    this.applySignalMarkers(chartData.signals || []);
     this.mainChart.timeScale().fitContent();
     this.rsiChart.timeScale().fitContent();
     if (this.macdChart) this.macdChart.timeScale().fitContent();

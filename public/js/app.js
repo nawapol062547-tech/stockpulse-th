@@ -1,7 +1,7 @@
 /* StockPulse Minimalist Frontend Controller (SQLite CRUD + SSE Real-Time Quotes & Alerts + TradingView Charts) */
 
 const state = {
-  market: 'ALL',
+  market: 'MAG7',
   activeSymbol: null,
   activeRange: '3mo',
   recommendations: [],
@@ -15,7 +15,7 @@ const state = {
   eventSource: null,
   lastPrices: {},
   endpoints: [],
-  lastTestedEndpoint: '/api/recommendations?market=ALL',
+  lastTestedEndpoint: '/api/recommendations?market=MAG7',
 };
 
 let chartCtrl = null;
@@ -106,15 +106,21 @@ async function loadMarketOverview() {
     container.innerHTML = list
       .map((item) => {
         const cls = item.changePercent >= 0 ? 'positive' : 'negative';
-        return `
-          <div class="tape-item">
-            <span class="tape-label">${escapeHtml(item.label)}</span>
-            <span class="num">${Number(item.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            <span class="num ${cls}">${formatSignedPercent(item.changePercent)}</span>
-          </div>
+        const inner = `
+          <span class="tape-label">${escapeHtml(item.label)}</span>
+          <span class="num">${Number(item.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+          <span class="num ${cls}">${formatSignedPercent(item.changePercent)}</span>
         `;
+        if (item.clickable) {
+          return `<button type="button" class="tape-item tape-clickable" data-idx-sym="${escapeHtml(item.chartSymbol || item.symbol)}" title="คลิกเพื่อดูกราฟและจุด Buy/Sell">${inner}</button>`;
+        }
+        return `<div class="tape-item">${inner}</div>`;
       })
       .join('');
+
+    container.querySelectorAll('[data-idx-sym]').forEach((btn) => {
+      btn.addEventListener('click', () => selectStock(btn.dataset.idxSym));
+    });
   } catch {
     // Keep existing strip
   }
@@ -284,12 +290,68 @@ async function loadChart(symbol, range) {
     const chartData = res.data;
     updateHeroQuote(chartData);
     chartCtrl.render(chartData, state.activeAnalysis?.tradePlan || null);
+    renderChartSignals(chartData.signals || [], chartData.currency);
   } catch (err) {
     loader.textContent = `โหลดกราฟไม่สำเร็จ: ${err.message}`;
     return;
   }
 
   loader.classList.add('hidden');
+}
+
+function renderChartSignals(signals = [], currency = 'USD') {
+  const listEl = document.getElementById('chart-signals-list');
+  const countEl = document.getElementById('signals-count');
+  if (!listEl) return;
+
+  // Show newest signals first, prioritizing real news signals
+  const sorted = [...signals].sort((a, b) => {
+    const aNews = a.source !== 'TECH' ? 1 : 0;
+    const bNews = b.source !== 'TECH' ? 1 : 0;
+    if (bNews !== aNews) return bNews - aNews;
+    return b.time - a.time;
+  });
+
+  if (countEl) countEl.textContent = sorted.length ? `(${sorted.length})` : '';
+
+  if (!sorted.length) {
+    listEl.innerHTML = '<div class="empty-msg">ยังไม่พบสัญญาณ Buy / Sell เด่นในช่วงเวลานี้ ลองสลับ Timeframe (เช่น 3M หรือ 6M)</div>';
+    return;
+  }
+
+  listEl.innerHTML = sorted
+    .slice(0, 8)
+    .map((sig) => {
+      const dateStr = new Date(sig.time * 1000).toLocaleDateString('th-TH', {
+        day: '2-digit',
+        month: 'short',
+      });
+      const srcLabel =
+        sig.source === 'NEWS+TECH'
+          ? 'ข่าวจริง + เทคนิค'
+          : sig.source === 'NEWS'
+            ? 'ข่าวจริง'
+            : 'เทคนิค';
+      const headlineHtml = sig.headline
+        ? `<a class="sig-headline" href="${escapeHtml(sig.newsUrl || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(sig.headline)}</a>`
+        : '';
+
+      return `
+        <div class="sig-row">
+          <div class="sig-top">
+            <div class="sig-left">
+              <span class="sig-badge sig-badge-${sig.type}">${sig.type === 'BUY' ? '▲ BUY' : '▼ SELL'}</span>
+              <span class="sig-src">${srcLabel}</span>
+              <span class="muted-xs">${escapeHtml(sig.newsSource || '')}</span>
+            </div>
+            <div class="num muted-xs">${dateStr} · <strong style="color:var(--text)">${formatPrice(sig.price, currency)}</strong></div>
+          </div>
+          ${headlineHtml}
+          <p class="sig-reason">${escapeHtml(sig.reason)}</p>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function updateHeroQuote(q, isLiveTick = false) {
@@ -898,6 +960,7 @@ function initEvents() {
     document.getElementById('indicators-popover').classList.toggle('hidden');
   });
 
+  document.getElementById('toggle-signals').addEventListener('change', (e) => chartCtrl.setShowSignals(e.target.checked));
   document.getElementById('toggle-ema').addEventListener('change', (e) => chartCtrl.setShowEma(e.target.checked));
   document.getElementById('toggle-bb').addEventListener('change', (e) => chartCtrl.setShowBollinger(e.target.checked));
   document.getElementById('toggle-levels').addEventListener('change', (e) => chartCtrl.setShowLevels(e.target.checked));
@@ -919,7 +982,7 @@ function initEvents() {
     tab.addEventListener('click', () => {
       const target = tab.dataset.dtab;
       document.querySelectorAll('.dtab').forEach((t) => t.classList.toggle('active', t === tab));
-      ['reasons', 'tech', 'stocknews'].forEach((id) => {
+      ['signals', 'reasons', 'tech', 'stocknews'].forEach((id) => {
         document.getElementById(`dpane-${id}`).classList.toggle('hidden', target !== id);
       });
     });

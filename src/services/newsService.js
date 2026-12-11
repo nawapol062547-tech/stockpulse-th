@@ -223,19 +223,20 @@ function dedupeAndSort(articles, limit = 25) {
   return unique.slice(0, limit);
 }
 
-async function fetchSymbolNews(symbol, limit = 8) {
+async function fetchSymbolNews(symbol, limit = 14) {
   const meta = findStockMeta(symbol);
-  const cacheKey = `news:sym:${meta.symbol}`;
+  const cacheKey = `news:sym:${meta.symbol}:${limit}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
   const tasks = [];
   if (meta.market === 'TH') {
     tasks.push(fetchGoogleNewsRss(meta.newsQuery || `${meta.displaySymbol} หุ้น SET`, { lang: 'th', market: 'TH', symbol: meta.symbol, limit }));
-    tasks.push(fetchYahooNews(meta.symbol, { market: 'TH', symbol: meta.symbol, limit: 4 }));
+    tasks.push(fetchYahooNews(meta.symbol, { market: 'TH', symbol: meta.symbol, limit: 6 }));
   } else {
-    tasks.push(fetchYahooNews(meta.symbol, { market: 'US', symbol: meta.symbol, limit }));
-    tasks.push(fetchGoogleNewsRss(`${meta.displaySymbol} stock`, { lang: 'en', market: 'US', symbol: meta.symbol, limit: 5 }));
+    tasks.push(fetchYahooNews(meta.symbol, { market: 'US', symbol: meta.symbol, limit: 10 }));
+    tasks.push(fetchGoogleNewsRss(`${meta.displaySymbol} stock`, { lang: 'en', market: 'US', symbol: meta.symbol, limit: 8 }));
+    tasks.push(fetchGoogleNewsRss(`${meta.displaySymbol} หุ้น`, { lang: 'th', market: 'US', symbol: meta.symbol, limit: 5 }));
     if (runtimeConfig.finnhubApiKey) {
       tasks.push(fetchFinnhubNews(meta.symbol));
     }
@@ -244,7 +245,7 @@ async function fetchSymbolNews(symbol, limit = 8) {
   const results = await Promise.allSettled(tasks);
   const combined = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
   const finalNews = dedupeAndSort(combined, limit);
-  return cache.set(cacheKey, finalNews, 180000); // 3 min cache
+  return cache.set(cacheKey, finalNews, 180000);
 }
 
 async function fetchMarketNews({ market = 'ALL', symbol = '', limit = 24 } = {}) {
@@ -252,37 +253,32 @@ async function fetchMarketNews({ market = 'ALL', symbol = '', limit = 24 } = {})
     return fetchSymbolNews(symbol, limit);
   }
 
-  const normalizedMarket = String(market || 'ALL').toUpperCase();
-  const cacheKey = `news:market:${normalizedMarket}:${limit}`;
+  const normalized = String(market || 'ALL').toUpperCase();
+  const cacheKey = `news:market:${normalized}:${limit}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
   const tasks = [];
-  if (normalizedMarket === 'ALL' || normalizedMarket === 'TH') {
-    tasks.push(
-      fetchGoogleNewsRss('ตลาดหุ้นไทย SET หุ้นเด่น OR วิเคราะห์หุ้น', {
-        lang: 'th',
-        market: 'TH',
-        limit: 14,
-      })
-    );
-    tasks.push(
-      fetchGoogleNewsRss('หุ้น PTT OR AOT OR DELTA OR KBANK OR ADVANC', {
-        lang: 'th',
-        market: 'TH',
-        limit: 10,
-      })
-    );
-  }
-  if (normalizedMarket === 'ALL' || normalizedMarket === 'US') {
-    tasks.push(fetchYahooNews('stock market rally tech NVDA AAPL', { market: 'US', limit: 10 }));
-    tasks.push(
-      fetchGoogleNewsRss('หุ้นสหรัฐ Wall Street Nasdaq S&P500', {
-        lang: 'th',
-        market: 'US',
-        limit: 8,
-      })
-    );
+  if (normalized === 'MAG7') {
+    tasks.push(fetchYahooNews('NVDA AAPL MSFT GOOGL AMZN META TSLA Magnificent 7', { market: 'US', limit: 12 }));
+    tasks.push(fetchGoogleNewsRss('หุ้น 7 นางฟ้า OR NVDA OR AAPL OR TSLA OR MSFT', { lang: 'th', market: 'US', limit: 10 }));
+    tasks.push(fetchGoogleNewsRss('Nvidia OR Apple OR Microsoft OR Meta OR Tesla stock', { lang: 'en', market: 'US', limit: 10 }));
+  } else if (normalized === 'SET50' || normalized === 'TH') {
+    tasks.push(fetchGoogleNewsRss('SET50 หุ้นไทย ตลาดหุ้นไทย หุ้นเด่น', { lang: 'th', market: 'TH', limit: 14 }));
+    tasks.push(fetchGoogleNewsRss('หุ้น BDMS OR KBANK OR PTT OR AOT OR DELTA OR ADVANC', { lang: 'th', market: 'TH', limit: 12 }));
+  } else if (normalized === 'SP500') {
+    tasks.push(fetchYahooNews('S&P 500 SPY Wall Street stock market', { market: 'US', limit: 12 }));
+    tasks.push(fetchGoogleNewsRss('S&P 500 หุ้นสหรัฐ Wall Street', { lang: 'th', market: 'US', limit: 10 }));
+  } else if (normalized === 'NDX100') {
+    tasks.push(fetchYahooNews('Nasdaq 100 QQQ AI semiconductor AVGO AMD NVDA', { market: 'US', limit: 12 }));
+    tasks.push(fetchGoogleNewsRss('Nasdaq 100 หุ้นเทคสหรัฐ AI', { lang: 'th', market: 'US', limit: 10 }));
+  } else {
+    // ALL or US
+    if (normalized === 'ALL') {
+      tasks.push(fetchGoogleNewsRss('SET50 ตลาดหุ้นไทย หุ้นเด่น', { lang: 'th', market: 'TH', limit: 10 }));
+    }
+    tasks.push(fetchYahooNews('Magnificent 7 S&P 500 Nasdaq 100 NVDA AAPL', { market: 'US', limit: 12 }));
+    tasks.push(fetchGoogleNewsRss('หุ้น 7 นางฟ้า OR S&P 500 OR Nasdaq', { lang: 'th', market: 'US', limit: 10 }));
   }
 
   const results = await Promise.allSettled(tasks);

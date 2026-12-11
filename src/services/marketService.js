@@ -278,6 +278,8 @@ async function fetchMarketOverview() {
       const data = await fetchChartData(item.symbol, '1d', '15m');
       return {
         symbol: item.symbol,
+        chartSymbol: item.chartSymbol || item.symbol,
+        clickable: Boolean(item.clickable),
         label: item.label,
         market: item.market,
         price: data.price,

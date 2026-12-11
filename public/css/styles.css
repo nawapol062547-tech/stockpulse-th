@@ -1273,3 +1273,111 @@ body {
   .pm-center, .pm-right { text-align: left; }
   .chart-canvas-wrap { height: 300px; }
 }
+
+/* ---------- News Buy/Sell Signal Timeline & Clickable Indices ---------- */
+.tape-clickable {
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+
+.tape-clickable:hover {
+  background: var(--surface-hover);
+}
+
+.signal-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.signal-toggle-pill input {
+  accent-color: var(--bull);
+  margin: 0;
+}
+
+.signals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sig-row {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sig-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sig-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sig-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.sig-badge-BUY {
+  background: var(--bull-soft);
+  color: var(--bull);
+}
+
+.sig-badge-SELL {
+  background: var(--bear-soft);
+  color: var(--bear);
+}
+
+.sig-src {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.sig-headline {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+  line-height: 1.4;
+}
+
+.sig-headline:hover {
+  text-decoration: underline;
+}
+
+.sig-reason {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
