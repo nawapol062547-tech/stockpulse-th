@@ -3,3 +3,12 @@ node_modules
 data
 .git
 test
+.agents
+AGENTS.md
+GEMINI.md
+docs
+scripts
+PROJECT.md
+README.md
+*.log
+.DS_Store

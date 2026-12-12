@@ -9,12 +9,19 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/api.test.js"
+    "test": "node --test test/*.test.js",
+    "test:api": "node --test test/api.test.js",
+    "test:governance": "node --test test/governance.test.js",
+    "verify:team": "node scripts/verify-team-system.js",
+    "verify:frontend": "node scripts/verify-frontend.js",
+    "verify:backend": "node --check src/server.js && node --check src/config.js && node --check src/db/database.js && node --check src/routes/api.js",
+    "verify:quant": "node --check src/services/marketService.js && node --check src/services/newsService.js && node --check src/services/analysisService.js && node --check src/services/backtestService.js",
+    "verify:all": "npm run verify:team && npm run verify:frontend && npm run verify:backend && npm run verify:quant && npm test"
   },
   "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "lightweight-charts": "4.2.3"
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "lightweight-charts": "^4.2.3"
   }
 }
