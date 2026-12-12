@@ -1,0 +1,175 @@
+{
+  "version": "1.0.0",
+  "project": "stock-pulse-th",
+  "language": "th",
+  "ruleBudgetBytes": 24000,
+  "commander": {
+    "id": "commander",
+    "nameTh": "หัวหน้าทีมสั่งการ (Commander / Project Orchestrator)",
+    "nameEn": "Single Commander / Project Orchestrator",
+    "skillPath": ".agents/skills/commander-orchestrate/SKILL.md",
+    "ownedPaths": [
+      "AGENTS.md",
+      "PROJECT.md",
+      "README.md",
+      ".agents/team-manifest.json",
+      ".agents/skills/commander-orchestrate/**",
+      "docs/**"
+    ],
+    "verifyScript": "npm run verify:team"
+  },
+  "units": [
+    {
+      "id": "unit-frontend",
+      "nameTh": "หน่วยที่ 1: Frontend & กราฟ UI/UX",
+      "nameEn": "Unit 1: Frontend & Chart UI/UX",
+      "skillPath": ".agents/skills/unit-frontend/SKILL.md",
+      "ownedPaths": [
+        "public/**",
+        ".agents/skills/unit-frontend/**"
+      ],
+      "verifyScript": "npm run verify:frontend"
+    },
+    {
+      "id": "unit-backend",
+      "nameTh": "หน่วยที่ 2: Backend API, SSE & ฐานข้อมูล SQLite",
+      "nameEn": "Unit 2: Backend API, SSE & SQLite Database",
+      "skillPath": ".agents/skills/unit-backend/SKILL.md",
+      "ownedPaths": [
+        "src/server.js",
+        "src/config.js",
+        "src/db/**",
+        "src/routes/**",
+        ".agents/skills/unit-backend/**"
+      ],
+      "verifyScript": "npm run verify:backend && npm run test:api"
+    },
+    {
+      "id": "unit-quant-data",
+      "nameTh": "หน่วยที่ 3: ข้อมูลตลาด ข่าว & วิเคราะห์/Backtest",
+      "nameEn": "Unit 3: Market Data, News NLP & Quant/Backtest Engine",
+      "skillPath": ".agents/skills/unit-quant-data/SKILL.md",
+      "ownedPaths": [
+        "src/services/**",
+        ".agents/skills/unit-quant-data/**"
+      ],
+      "verifyScript": "npm run verify:quant && npm run test:api"
+    },
+    {
+      "id": "unit-qa",
+      "nameTh": "หน่วยที่ 4: QA & ทดสอบระบบอัตโนมัติ",
+      "nameEn": "Unit 4: QA, Contract Verification & Automated Testing",
+      "skillPath": ".agents/skills/unit-qa/SKILL.md",
+      "ownedPaths": [
+        "test/**",
+        "scripts/verify-*.js",
+        ".agents/skills/unit-qa/**"
+      ],
+      "verifyScript": "npm run verify:all"
+    },
+    {
+      "id": "unit-devops",
+      "nameTh": "หน่วยที่ 5: DevOps, Packaging & Release",
+      "nameEn": "Unit 5: DevOps, Packaging & Release Engineering",
+      "skillPath": ".agents/skills/unit-devops/SKILL.md",
+      "ownedPaths": [
+        "Dockerfile",
+        "render.yaml",
+        ".dockerignore",
+        ".gitignore",
+        ".env.example",
+        "package.json",
+        "package-lock.json",
+        ".agents/skills/unit-devops/**"
+      ],
+      "verifyScript": "npm run verify:team && npm test"
+    }
+  ],
+  "ignoredPaths": [
+    ".agents/teamwork/**",
+    "node_modules/**",
+    "data/**",
+    ".git/**",
+    ".env"
+  ],
+  "dependencyOrder": [
+    {
+      "phase": 0,
+      "name": "Intake & Contract Lock",
+      "owners": [
+        "commander"
+      ],
+      "parallel": false
+    },
+    {
+      "phase": 1,
+      "name": "Schema, Config & Quant/Data Services",
+      "owners": [
+        "unit-backend",
+        "unit-quant-data"
+      ],
+      "parallel": true
+    },
+    {
+      "phase": 2,
+      "name": "API Exposure & Frontend Integration",
+      "owners": [
+        "unit-backend",
+        "unit-frontend"
+      ],
+      "parallel": true
+    },
+    {
+      "phase": 3,
+      "name": "Packaging, Scripts & Release Config",
+      "owners": [
+        "unit-devops"
+      ],
+      "parallel": false
+    },
+    {
+      "phase": 4,
+      "name": "Mandatory QA & Contract Verification Gate",
+      "owners": [
+        "unit-qa"
+      ],
+      "parallel": false
+    },
+    {
+      "phase": 5,
+      "name": "Commander Sign-Off & Thai User Delivery",
+      "owners": [
+        "commander"
+      ],
+      "parallel": false
+    }
+  ],
+  "apiContract": [
+    "GET /api/health",
+    "GET /api/market-overview",
+    "GET /api/search",
+    "GET /api/stocks",
+    "POST /api/stocks",
+    "DELETE /api/stocks/:symbol",
+    "GET /api/quote/:symbol",
+    "GET /api/chart/:symbol",
+    "GET /api/signals/:symbol",
+    "GET /api/backtest/:symbol",
+    "GET /api/news",
+    "GET /api/analyze/:symbol",
+    "GET /api/recommendations",
+    "GET /api/history/:symbol",
+    "GET /api/watchlist",
+    "POST /api/watchlist",
+    "DELETE /api/watchlist/:symbol",
+    "GET /api/alerts",
+    "POST /api/alerts",
+    "DELETE /api/alerts/:id",
+    "GET /api/portfolio",
+    "POST /api/portfolio",
+    "DELETE /api/portfolio/:id",
+    "GET /api/stream",
+    "GET /api/config",
+    "POST /api/config"
+  ]
+}
